@@ -35,7 +35,11 @@ val colors @Composable get() = MaterialTheme.colorScheme
 val radius = RoundedCornerShape(12.dp)
 val easing = CubicBezierEasing(.2f,0f,0f,1f)
 @Composable fun Eclipse(dark: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    val inter = androidx.compose.ui.text.font.FontFamily(androidx.compose.ui.text.font.Font(com.frame.eclipse.R.font.inter))
+    val base = Typography()
+    MaterialTheme(colorScheme = if (dark) Dark else Light, typography=Typography(
+        bodyLarge=base.bodyLarge.copy(fontFamily=inter), bodyMedium=base.bodyMedium.copy(fontFamily=inter),
+        labelLarge=base.labelLarge.copy(fontFamily=inter),titleLarge=base.titleLarge.copy(fontFamily=inter)), content=content)
 }
 @Composable fun Action(icon: ImageVector, name: String, enabled: Boolean = true, onClick: () -> Unit) {
     IconButton(onClick=onClick,enabled=enabled,modifier=Modifier.sizeIn(minWidth=48.dp,minHeight=48.dp)) {
@@ -91,7 +95,7 @@ private val artCache = object : android.util.LruCache<String,android.graphics.Bi
             val r = MediaMetadataRetriever()
             try {
                 r.setDataSource(app.media.file(item).path)
-                val result = if (item.video) r.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,480,
+                val result = if (item.video && android.os.Build.VERSION.SDK_INT >= 27) r.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,480,
                     (480f * item.height.coerceAtLeast(1) / (r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 480)).toInt().coerceIn(1,720))
                 else r.embeddedPicture?.let { data ->
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

@@ -18,11 +18,12 @@ class HttpMedia {
             if (addresses.isEmpty() || addresses.any { !Rules.publicAddress(it) }) throw IOException("Адрес недоступен")
         } }).connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
 
-    fun open(url: String, range: String? = null): Response {
+    fun open(url: String, range: String? = null, validator: String? = null): Response {
         var uri = Rules.url(url)
         repeat(5) {
             val req = Request.Builder().url(uri.toASCIIString()).header("Accept-Encoding", "identity")
             if (range != null) req.header("Range", range)
+            if (validator != null) req.header("If-Range",validator)
             val resp = client.newCall(req.build()).execute()
             if (resp.code !in listOf(301,302,303,307,308)) {
                 if (!resp.isSuccessful) {

@@ -36,8 +36,8 @@ class TransferService : Service() {
         }
     }
     companion object {
-        fun start(context: Context, cancel: String? = null) {
-            val intent = Intent(context, TransferService::class.java).putExtra("cancel", cancel)
+        fun start(context: Context, cancel: String? = null, pause: String? = null) {
+            val intent = Intent(context, TransferService::class.java).putExtra("cancel", cancel).putExtra("pause",pause)
             ContextCompat.startForegroundService(context, intent)
         }
     }
@@ -57,7 +57,13 @@ class TransferService : Service() {
         startForeground(41, notification("Очередь загрузок"))
         generation = startId
         scope.launch {
-            intent?.getStringExtra("cancel")?.let { id -> if (dao.cancel(id) > 0 && id == currentId) current?.cancel() }
+            intent?.getStringExtra("cancel")?.let { id ->
+                if (dao.cancel(id) > 0) {
+                    if (id == currentId) current?.cancel()
+                    else withContext(Dispatchers.IO) { app.media.staging(id).deleteRecursively() }
+                }
+            }
+            intent?.getStringExtra("pause")?.let { id -> if (dao.pause(id)>0 && id==currentId) current?.cancel() }
             drain()
         }
         return START_NOT_STICKY
@@ -67,6 +73,7 @@ class TransferService : Service() {
         runner = scope.launch {
             if (!initialized) {
                 initialized = true
+                app.media.recover()
                 dao.interrupt()
                 if (!initializedWifi) {
                     initializedWifi = true
@@ -118,11 +125,23 @@ class TransferService : Service() {
                 var reported = 0L
                 urls.mapIndexed { index, url ->
                     val temp = File(directory, "source-$index")
-                    app.engine.http.open(url).use { response ->
+                    val marker = File(directory, "range-validator")
+                    val validator = if (urls.size==1 && temp.length()>0 && marker.isFile) marker.readText() else null
+                    val offset = if (validator==null) 0L else temp.length()
+                    app.engine.http.open(url,if(offset>0) "bytes=$offset-" else null,validator).use { response ->
+                        if (offset>0 && (response.code!=206 || response.header("Content-Range")?.startsWith("bytes $offset-")!=true ||
+                            response.header("ETag")!=validator)) {
+                            marker.delete(); temp.delete()
+                            error("Файл изменился. Начните загрузку заново")
+                        }
                         val body = requireNotNull(response.body)
                         val bytes = body.contentLength().takeIf { it > 0 }
+                        val etag=response.header("ETag")?.takeIf { it.startsWith('"') && it.length<512 }
+                        val supports=urls.size==1 && etag!=null && (response.code==206 || response.header("Accept-Ranges").equals("bytes",true))
+                        if (supports) marker.writeText(requireNotNull(etag)) else marker.delete()
+                        dao.canResume(id,attempt,supports)
                         require(bytes == null || Rules.roomFor(directory.usableSpace, bytes, 2)) { "Недостаточно памяти" }
-                        body.byteStream().use { input -> app.media.stream(input,temp,bytes) { count ->
+                        body.byteStream().use { input -> app.media.stream(input,temp,bytes,append=offset>0) { count ->
                             val now = SystemClock.elapsedRealtime()
                             if (now - reported >= 250) {
                                 if (app.prefs.values.first()[Preferences.wifi] == true && !wifi()) {
@@ -130,7 +149,7 @@ class TransferService : Service() {
                                     throw CancellationException()
                                 }
                                 val speed = (prior+count)*1000 / maxOf(1, now-start)
-                                dao.progress(id,attempt,prior+count,if (urls.size == 1) bytes else null,speed)
+                                dao.progress(id,attempt,prior+offset+count,if (urls.size == 1) bytes?.plus(offset) else null,speed)
                                 reported = now
                             }
                         } }
@@ -147,24 +166,16 @@ class TransferService : Service() {
             app.engine.verify(output,mp3,row.quality)
             transition(Stage.PUBLISHING)
             withContext(NonCancellable) {
-                val item = app.media.publish(id,row.title,output)
-                if (row.destination != null) {
-                    val tree = Uri.parse(row.destination)
-                    val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-                    val name = Rules.title(row.title).substringBeforeLast('.',Rules.title(row.title)) + if (mp3) ".mp3" else ".mp4"
-                    val doc = requireNotNull(DocumentsContract.createDocument(contentResolver,parent,item.mime,name)) { "Нет доступа к папке" }
-                    app.media.export(item,doc)
-                }
-                dao.stage(id,attempt,Stage.COMPLETE)
+                app.media.publish(id,row.title,output,destination=row.destination)
             }
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException) dao.stage(id,attempt,Stage.FAILED,"Превышено время ожидания")
             else throw e
         } catch (e: IOException) {
-            if (!local && attempt <= 3) {
+            if (!local && row.retries < 3) {
                 dao.stage(id,attempt,Stage.FAILED,"Соединение прервано")
-                delay(listOf(2000L,5000L,15000L)[attempt-1]+Random.nextLong(300))
-                if (dao.job(id)?.stage == Stage.FAILED) dao.restart(id)
+                delay(listOf(2000L,5000L,15000L)[row.retries]+Random.nextLong(300))
+                dao.transientRetry(id,attempt)
             } else dao.stage(id,attempt,Stage.FAILED,"Ошибка чтения или записи. Проверьте сеть и память")
         } catch (e: Exception) {
             val message = when (e) {
@@ -172,7 +183,12 @@ class TransferService : Service() {
                 else -> e.message?.takeIf { it.length < 120 && it.any { c -> c in 'А'..'я' } && !it.contains('/') } ?: "Не удалось обработать медиа"
             }
             dao.stage(id,attempt,Stage.FAILED,message)
-        } finally { directory.deleteRecursively() }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                val state = dao.job(id)?.stage
+                if (state !in listOf(Stage.PAUSED,Stage.WAITING_WIFI) && dao.pending(id)==null) directory.deleteRecursively()
+            }
+        }
     }
     override fun onTimeout(startId: Int, fgsType: Int) { scope.cancel(); stopSelf() }
     override fun onDestroy() {

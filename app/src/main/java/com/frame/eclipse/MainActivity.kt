@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
         var tab by rememberSaveable {mutableIntStateOf(0)};var route by rememberSaveable {mutableStateOf("")}
         var url by rememberSaveable {mutableStateOf("")};var review by rememberSaveable {mutableStateOf<String?>(null)}
         var replacement by rememberSaveable {mutableStateOf<String?>(null)}
+        var explicitVideo by remember {mutableStateOf(false)}
         var videoId by rememberSaveable {mutableStateOf<String?>(null)}
         var menuId by rememberSaveable {mutableStateOf<String?>(null)};var renameId by rememberSaveable {mutableStateOf<String?>(null)}
         var newTitle by rememberSaveable {mutableStateOf("")};var deleted by rememberSaveable {mutableStateOf(arrayListOf<String>())}
@@ -94,7 +95,7 @@ class MainActivity : ComponentActivity() {
             val c=controller
             if(c==null){notify("Подключение к плееру. Повторите через секунду");return}
             if(!app.media.file(item).isFile){notify("Файл недоступен. Импортируйте его повторно");return}
-            if(item.video){c.pause();c.clearMediaItems();audioId=null;videoId=item.id;route="video";return}
+            if(item.video){c.pause();c.clearMediaItems();audioId=null;explicitVideo=true;videoId=item.id;route="video";return}
             if(c.currentMediaItem?.mediaId!=item.id) {
                 val audio=list.filter {!it.video && app.media.file(it).isFile}.ifEmpty {listOf(item)}
                 val playlist=audio.map {m->MediaItem.Builder().setMediaId(m.id).setUri(Uri.fromFile(app.media.file(m))).setMediaMetadata(
@@ -132,7 +133,7 @@ class MainActivity : ComponentActivity() {
                             when(route) {
                                 "settings"->PreferencesScreen(app,items,{close()},::notify)
                                 "history"->Library(items,true,::launchPlayer,{menuId=it.id},{import.launch(arrayOf("video/*","audio/*"))},{},{deleted=ArrayList(it.map {m->m.id})})
-                                "video"->if(video!=null) VideoScreen(video,prefs[Preferences.seek] ?: 10,prefs[Preferences.hold] ?: 2f,{close()}) else Notice("Загрузка медиатеки…")
+                                "video"->if(video!=null) VideoScreen(video,prefs[Preferences.seek] ?: 10,prefs[Preferences.hold] ?: 2f,{close()},explicitVideo) else Notice("Загрузка медиатеки…")
                                 "audio"->if(audio!=null && controller!=null) AudioScreen(audio,controller!!,{close()},{work {dao.favorite(audio.id)}},::notify) else Notice("Нет активного аудио")
                                 else->AnimatedContent(tab,transitionSpec={ (fadeIn(tween(220,easing=easing))+slideInVertically(tween(220,easing=easing)){6}) togetherWith fadeOut(tween(180)) },label="navigation") {page->
                                     holder.SaveableStateProvider(page) {
@@ -140,7 +141,7 @@ class MainActivity : ComponentActivity() {
                                             0->Home(items,url,{url=it},{inspect(url)},{route="settings"},{tab=1},{route="history"},{launchPlayer(it)},{menuId=it.id})
                                             1->Library(items,false,::launchPlayer,{menuId=it.id},{import.launch(arrayOf("video/*","audio/*"))},{route="history"},{deleted=ArrayList(it.map {m->m.id})})
                                             else->Downloads(jobs,{id->items.find {it.id==id}?.let {launchPlayer(it)} ?: notify("Файл удалён")},
-                                                {id->TransferService.start(this@MainActivity,id)},{id->work {dao.restart(id);TransferService.start(this@MainActivity)}})
+                                                {id->TransferService.start(this@MainActivity,id)},{id->TransferService.start(this@MainActivity,pause=id)},{id->work {dao.restart(id);TransferService.start(this@MainActivity)}})
                                         }
                                     }
                                 }

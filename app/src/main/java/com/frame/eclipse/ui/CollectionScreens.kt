@@ -127,7 +127,7 @@ import com.frame.eclipse.data.*
         }
     }
 }
-@Composable fun Downloads(jobs: List<JobRow>, open: (String)->Unit, cancel: (String)->Unit, retry: (String)->Unit) {
+@Composable fun Downloads(jobs: List<JobRow>, open: (String)->Unit, cancel: (String)->Unit, pause: (String)->Unit, retry: (String)->Unit) {
     var tab by rememberSaveable {mutableIntStateOf(0)}
     val visible=jobs.filter { (it.stage==Stage.COMPLETE)==(tab==1) }
     Column(Modifier.fillMaxSize().padding(horizontal=20.dp)) {
@@ -137,9 +137,14 @@ import com.frame.eclipse.data.*
             Column(Modifier.padding(vertical=8.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Label(job.title);Label(job.problem ?: stageText(job.stage),13,true) }
+                    if(job.stage==Stage.DOWNLOADING && job.resumable) Action(Icons.Outlined.Pause,"Приостановить"){pause(job.id)}
                     when(job.stage) {
                         Stage.COMPLETE -> Action(Icons.Outlined.PlayArrow,"Открыть файл"){open(job.id)}
                         Stage.FAILED, Stage.CANCELLED, Stage.INTERRUPTED, Stage.WAITING_WIFI -> Action(Icons.Outlined.Refresh,"Начать заново"){retry(job.id)}
+                        Stage.PAUSED -> {
+                            Action(Icons.Outlined.PlayArrow,"Продолжить загрузку"){retry(job.id)}
+                            Action(Icons.Outlined.Close,"Отменить загрузку"){cancel(job.id)}
+                        }
                         Stage.PUBLISHING -> Unit
                         else -> Action(Icons.Outlined.Close,"Отменить загрузку"){cancel(job.id)}
                     }
@@ -159,7 +164,7 @@ import com.frame.eclipse.data.*
     }
 }
 fun stageText(stage: Stage) = when(stage) {
-    Stage.QUEUED->"В очереди";Stage.RESOLVING->"Получение ссылки";Stage.DOWNLOADING->"Загрузка";Stage.PROCESSING->"Обработка"
+    Stage.PAUSED->"Приостановлено";Stage.QUEUED->"В очереди";Stage.RESOLVING->"Получение ссылки";Stage.DOWNLOADING->"Загрузка";Stage.PROCESSING->"Обработка"
     Stage.VERIFYING->"Проверка файла";Stage.PUBLISHING->"Сохранение";Stage.COMPLETE->"Готово";Stage.CANCELLED->"Отменено"
     Stage.INTERRUPTED->"Прервано · можно начать заново";Stage.WAITING_WIFI->"Ожидание Wi-Fi";Stage.FAILED->"Не удалось завершить"
 }

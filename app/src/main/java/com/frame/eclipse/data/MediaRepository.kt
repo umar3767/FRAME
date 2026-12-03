@@ -3,7 +3,10 @@ package com.frame.eclipse.data
 import android.content.Context
 import android.net.Uri
 import android.media.MediaMetadataRetriever
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.frame.eclipse.domain.Rules
@@ -15,13 +18,14 @@ import java.util.UUID
 class MediaRepository(private val context: Context, private val db: FrameDb) {
     private val root get() = File(context.filesDir, "media").apply { mkdirs() }
     val stage get() = File(context.filesDir, "staging").apply { mkdirs() }
+    private val publicationLock = Mutex()
     private val dao = db.catalog()
     fun file(item: Media) = File(root, item.fileName)
     fun share(item: Media): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file(item))
     fun staging(id: String) = File(stage, UUID.fromString(id).toString()).apply { mkdirs() }
-    suspend fun stream(input: InputStream, file: File, expected: Long?, report: suspend (Long) -> Unit = {}) {
+    suspend fun stream(input: InputStream, file: File, expected: Long?, append: Boolean = false, report: suspend (Long) -> Unit = {}) {
         require(expected == null || Rules.roomFor(file.parentFile!!.usableSpace, expected, 1)) { "Недостаточно памяти" }
-        file.outputStream().buffered().use { dest ->
+        java.io.FileOutputStream(file,append).buffered().use { dest ->
             val block = ByteArray(64 * 1024)
             var total = 0L
             var nextCheck = 0L
@@ -57,8 +61,9 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
             publish(id, title, temp)
         } finally { temp.parentFile?.deleteRecursively() }
     }
-    suspend fun publish(id: String, title: String, temp: File, source: String? = null, exportedUri: String? = null): Media = withContext(Dispatchers.IO) {
+    suspend fun publish(id: String, title: String, temp: File, source: String? = null, destination: String? = null): Media = withContext(Dispatchers.IO) {
         dao.find(id)?.let { return@withContext it }
+        dao.pending(id)?.let { return@withContext publicationLock.withLock { finish(it) } }
         val reader = MediaMetadataRetriever()
         val info = try {
             reader.setDataSource(temp.path)
@@ -70,17 +75,51 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
             val ext = when { mime == "audio/mpeg" -> "mp3"; mime.endsWith("/mp4") -> if (video) "mp4" else "m4a"; else -> android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "media" }
             Media(id, Rules.title(title), "$id.$ext", if (!video && mime == "video/mp4") "audio/mp4" else mime,
                 duration, temp.length(), reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0,
-                System.currentTimeMillis(), sourceId = source, exportedUri = exportedUri)
+                System.currentTimeMillis(), sourceId = source)
         } finally { reader.release() }
-        val target = file(info)
-        check(temp.renameTo(target)) { "Не удалось сохранить файл" }
-        try {
-            db.withTransaction { dao.add(info) }
-        } catch (failure: Exception) {
-            target.renameTo(temp)
-            throw failure
+        val entry = Publication(id, info, temp.name, destination)
+        publicationLock.withLock {
+            dao.prepare(entry)
+            finish(entry)
         }
-        info
+    }
+    suspend fun recover() = withContext(Dispatchers.IO) {
+        publicationLock.withLock {
+            for (entry in dao.pending()) {
+                try { finish(entry) } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    dao.job(entry.jobId)?.let { dao.stage(it.id,it.attempt,Stage.FAILED,"Проверьте папку и свободную память") }
+                }
+            }
+        }
+    }
+    // Before indexing, each rename/copy can be replayed from this row after process death.
+    private suspend fun finish(entry: Publication): Media {
+        val item = entry.media
+        val target = file(item)
+        val staged = File(staging(entry.jobId),entry.stagedName)
+        if (!target.exists()) check(staged.renameTo(target)) { "Не удалось сохранить файл" }
+        check(target.length() == item.bytes) { "Не удалось проверить размер файла" }
+        var saved = entry
+        if (entry.tree != null && !entry.copied) {
+            val tree = Uri.parse(entry.tree)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree))
+            val name = Rules.title(item.title).substringBeforeLast('.', Rules.title(item.title))+"."+item.fileName.substringAfterLast('.')
+            val document = entry.document?.let(Uri::parse) ?: requireNotNull(DocumentsContract.createDocument(context.contentResolver,parent,item.mime,name)) { "Нет доступа к папке" }
+            saved = entry.copy(document=document.toString())
+            dao.update(saved)
+            val output = requireNotNull(context.contentResolver.openOutputStream(document, "wt"))
+            output.use { out -> target.inputStream().use { check(it.copyTo(out) == item.bytes) } }
+            saved = saved.copy(copied=true)
+            dao.update(saved)
+        }
+        val published = item.copy(exportedUri=saved.document)
+        db.withTransaction {
+            if (dao.find(item.id) == null) dao.add(published)
+            dao.complete(item.id)
+            dao.indexed(item.id)
+        }
+        return published
     }
     suspend fun delete(item: Media) = withContext(Dispatchers.IO) {
         val original = file(item)

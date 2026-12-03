@@ -5,14 +5,15 @@ plugins {
     alias(libs.plugins.ksp)
 }
 android {
+    ndkVersion = "28.2.13676358"
     namespace = "com.frame.eclipse"
     compileSdk = 36
     defaultConfig {
         applicationId = "com.frame.eclipse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -27,6 +28,16 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+val generatedEngine = layout.buildDirectory.dir("generated/frameEngine")
+val buildEngine by tasks.registering(Exec::class) {
+    inputs.file(rootProject.file("tools/build-engine.sh"))
+    outputs.dir(generatedEngine)
+    val ndk = providers.environmentVariable("FRAME_NDK").orElse(
+        androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/28.2.13676358").asFile.absolutePath })
+    commandLine("bash", rootProject.file("tools/build-engine.sh"), ndk.get(), generatedEngine.get().asFile)
+}
+android.sourceSets["main"].jniLibs.srcDir(generatedEngine)
+tasks.named("preBuild").configure { dependsOn(buildEngine) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
@@ -44,7 +55,6 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.datastore)
     implementation(libs.yt)
-    implementation(libs.ffmpeg)
     implementation(libs.okhttp)
     testImplementation(libs.junit)
     androidTestImplementation(libs.android.junit)

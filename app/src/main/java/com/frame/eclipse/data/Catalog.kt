@@ -13,18 +13,33 @@ data class Media(
     val video get() = mime.startsWith("video/")
 }
 
-enum class Stage { QUEUED, RESOLVING, DOWNLOADING, PROCESSING, VERIFYING, PUBLISHING, COMPLETE, INTERRUPTED, WAITING_WIFI, FAILED, CANCELLED }
+enum class Stage { QUEUED, RESOLVING, DOWNLOADING, PROCESSING, VERIFYING, PUBLISHING, COMPLETE, PAUSED, INTERRUPTED, WAITING_WIFI, FAILED, CANCELLED }
 
 @Entity(tableName = "jobs")
 data class JobRow(
     @PrimaryKey val id: String, val source: String, val title: String, val kind: String,
     val quality: Int?, val destination: String?, val created: Long,
     val stage: Stage = Stage.QUEUED, val attempt: Int = 0, val bytes: Long = 0,
-    val total: Long? = null, val speed: Long? = null, val problem: String? = null
+    val total: Long? = null, val speed: Long? = null, val problem: String? = null,
+    @ColumnInfo(defaultValue = "0") val resumable: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val retries: Int = 0
+)
+
+@Entity(tableName = "publications")
+data class Publication(
+    @PrimaryKey val jobId: String,
+    @Embedded(prefix = "m_") val media: Media,
+    val stagedName: String, val tree: String?, val document: String? = null, val copied: Boolean = false
 )
 
 @Dao
 interface Catalog {
+    @Insert suspend fun prepare(entry: Publication)
+    @Update suspend fun update(entry: Publication)
+    @Query("SELECT * FROM publications ORDER BY jobId") suspend fun pending(): List<Publication>
+    @Query("SELECT * FROM publications WHERE jobId=:id") suspend fun pending(id: String): Publication?
+    @Query("DELETE FROM publications WHERE jobId=:id") suspend fun indexed(id: String)
+    @Query("UPDATE jobs SET stage='COMPLETE',problem=NULL WHERE id=:id AND stage NOT IN ('CANCELLED','COMPLETE')") suspend fun complete(id: String)
     @Query("SELECT * FROM media ORDER BY created DESC, id") fun media(): Flow<List<Media>>
     @Query("SELECT * FROM media WHERE id = :id") suspend fun find(id: String): Media?
     @Insert suspend fun add(media: Media)
@@ -38,18 +53,24 @@ interface Catalog {
     @Query("SELECT * FROM jobs WHERE id=:id") suspend fun job(id: String): JobRow?
     @Query("UPDATE jobs SET stage='RESOLVING',attempt=attempt+1,bytes=0,speed=NULL,total=NULL,problem=NULL WHERE id=:id AND stage='QUEUED'")
     suspend fun claim(id: String): Int
-    @Query("UPDATE jobs SET stage=:stage, problem=:problem WHERE id=:id AND attempt=:attempt AND stage NOT IN ('CANCELLED','COMPLETE','INTERRUPTED')")
+    @Query("UPDATE jobs SET stage=:stage, problem=:problem WHERE id=:id AND attempt=:attempt AND stage NOT IN ('CANCELLED','COMPLETE','INTERRUPTED','PAUSED')")
     suspend fun stage(id: String, attempt: Int, stage: Stage, problem: String? = null): Int
     @Query("UPDATE jobs SET bytes=:bytes,total=:total,speed=:speed WHERE id=:id AND attempt=:attempt AND stage='DOWNLOADING' AND bytes<=:bytes")
     suspend fun progress(id: String, attempt: Int, bytes: Long, total: Long?, speed: Long?)
+    @Query("UPDATE jobs SET resumable=:supported WHERE id=:id AND attempt=:attempt AND stage='DOWNLOADING'")
+    suspend fun canResume(id: String, attempt: Int, supported: Boolean)
+    @Query("UPDATE jobs SET stage='PAUSED' WHERE id=:id AND stage='DOWNLOADING' AND resumable=1")
+    suspend fun pause(id: String): Int
+    @Query("UPDATE jobs SET stage='QUEUED',retries=retries+1 WHERE id=:id AND attempt=:attempt AND stage='FAILED' AND retries<3")
+    suspend fun transientRetry(id: String,attempt: Int): Int
     @Query("UPDATE jobs SET stage='CANCELLED' WHERE id=:id AND stage NOT IN ('PUBLISHING','COMPLETE','CANCELLED')")
     suspend fun cancel(id: String): Int
-    @Query("UPDATE jobs SET stage='QUEUED',problem=NULL WHERE id=:id AND stage IN ('INTERRUPTED','FAILED','WAITING_WIFI','CANCELLED')")
+    @Query("UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0 WHERE id=:id AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_WIFI','CANCELLED')")
     suspend fun restart(id: String)
     @Query("UPDATE jobs SET stage='INTERRUPTED' WHERE stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')")
     suspend fun interrupt()
     @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_WIFI'") suspend fun wakeWifi()
 }
 
-@Database(entities = [Media::class, JobRow::class], version = 1, exportSchema = true)
+@Database(entities = [Media::class, JobRow::class, Publication::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)], exportSchema = true)
 abstract class FrameDb : RoomDatabase() { abstract fun catalog(): Catalog }

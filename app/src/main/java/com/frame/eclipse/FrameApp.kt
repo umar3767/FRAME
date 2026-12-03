@@ -8,6 +8,7 @@ import com.frame.eclipse.acquisition.*
 
 class FrameApp : Application() {
     private val storageScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1))
+    override fun onCreate() { super.onCreate(); storageScope.launch { media.recover() } }
     fun savePosition(id: String, ms: Long) {
         storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
     }

@@ -2,7 +2,6 @@ package com.frame.eclipse.acquisition
 
 import android.content.Context
 import com.frame.eclipse.domain.Rules
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -15,15 +14,14 @@ class Engine(private val context: Context) {
     private val bin get() = File(context.applicationInfo.nativeLibraryDir)
     @Synchronized private fun initialize() {
         YoutubeDL.init(context)
-        FFmpeg.init(context)
     }
     private suspend fun run(binary: String, args: List<String>, limit: Int, timeout: Long): String = withContext(Dispatchers.IO) {
-        initialize()
+        if (binary == "libpython.so") initialize()
         val command = listOf(File(bin, binary).absolutePath) + args
         val builder = ProcessBuilder(command)
         val python = File(root, "packages/python/usr")
         builder.environment().apply {
-            put("LD_LIBRARY_PATH", python.path + "/lib:" + File(root, "packages/ffmpeg/usr/lib").path)
+            put("LD_LIBRARY_PATH", python.path + "/lib")
             put("PYTHONHOME", python.path)
             put("PYTHONDONTWRITEBYTECODE", "1")
             put("SSL_CERT_FILE", File(python, "etc/tls/cert.pem").path)

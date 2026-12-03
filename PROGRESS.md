@@ -24,3 +24,6 @@ Baseline dd0de91. Reviewed both approved WebPs, both SVGs, tokens and normative 
 
 ## P01–P05 implementation — feature/frame-android
 Added native ECLIPSE Compose screens, media import/export and library actions, Media3 video and audio service, foreground transfer service, preferences and migration baseline schema. Initial CI run 47171414830 stopped at sdkmanager not on PATH. Added pinned Android SDK setup. Local Kotlin compilation now succeeds. APK assembly/lint/device QA still pending. Owner supplied the Big Buck Bunny YouTube ID YE7VzlLtp-4 and Blender license page for the external smoke. Cloud proxy refused the YouTube connection (HTTP CONNECT 403); Android execution tracked separately.
+
+## Native and storage fixes
+Preview build/test/assemble succeeded locally on JDK 17; APK v0.1.0 verified with apksigner (v2, preview certificate only) and aapt (API 26/36, ARM64 and x86_64). Lint first found two API 27 thumbnail calls and an activity context cast. Added API checks and LocalActivity, reran lintDebug, assembleDebug and unit tests successfully. Implemented journaled indexing, an additive Room 1→2 migration, validator-based HTTP pause/resume and external destination recovery. Replacing prebuilt FFmpeg after nested ARM64 ELF audit, see docs/qa/runtime.md. Pending Android lifecycle/UI, integration and final signature.

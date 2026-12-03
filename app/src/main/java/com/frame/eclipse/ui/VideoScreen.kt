@@ -38,12 +38,12 @@ import kotlinx.coroutines.*
 import kotlin.math.abs
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@Composable fun VideoScreen(item: Media, step: Int, holdSpeed: Float, back: ()->Unit) {
-    val activity=LocalContext.current as Activity
+@Composable fun VideoScreen(item: Media, step: Int, holdSpeed: Float, back: ()->Unit, startPlaying: Boolean = false) {
+    val activity=requireNotNull(androidx.activity.compose.LocalActivity.current)
     val app=activity.application as FrameApp
     val scope=rememberCoroutineScope();val lifecycle=LocalLifecycleOwner.current.lifecycle
     var restored by rememberSaveable(item.id) {mutableLongStateOf(Rules.resume(item.position,item.duration))}
-    var firstPlay by rememberSaveable(item.id) {mutableStateOf(true)}
+    var firstPlay by rememberSaveable(item.id) {mutableStateOf(startPlaying)}
     var sidecar by rememberSaveable(item.id) {mutableStateOf<String?>(null)}
     val player=remember(item.id) {
         ExoPlayer.Builder(activity).setHandleAudioBecomingNoisy(true).setAudioAttributes(AudioAttributes.DEFAULT,true).build()
@@ -128,7 +128,7 @@ import kotlin.math.abs
                             } else if(!pinched) {
                                 val point=event.changes.first()
                                 val dx=point.position.x-down.position.x
-                                if(!moved && abs(dx)>viewConfiguration.touchSlop) {moved=true;hold.cancel();single?.cancel();player.setPlaybackSpeed(priorSpeed)}
+                                if(!moved && abs(dx)>viewConfiguration.touchSlop && abs(dx)>abs(point.position.y-down.position.y)) {moved=true;hold.cancel();single?.cancel();player.setPlaybackSpeed(priorSpeed)}
                                 if(moved) {scrub=(start+dx/size.width*minOf(item.duration,120000L)).toLong().coerceIn(0,item.duration);point.consume()}
                             }
                         } while(event.changes.any {it.pressed})
@@ -171,7 +171,7 @@ import kotlin.math.abs
                 delay(100)
                 value=withContext(Dispatchers.IO) {
                     val r=MediaMetadataRetriever()
-                    try {r.setDataSource(file.path);r.getScaledFrameAtTime(bucket*200000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,192,108)}
+                    try {r.setDataSource(file.path);if (android.os.Build.VERSION.SDK_INT < 27) null else r.getScaledFrameAtTime(bucket*200000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,192,108)}
                     catch (_:Exception){null} finally {r.release()}
                 }
             }
