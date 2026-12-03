@@ -1,0 +1,121 @@
+{
+  "version": "2.1",
+  "authority": "DESIGN.md; approved home composition wins",
+  "dark": {
+    "background": "#0B0B0B",
+    "surface": "#161616",
+    "raised": "#252422",
+    "text": "#F2F0EC",
+    "secondary": "#A2A09D",
+    "accent": "#B9A58C",
+    "highlight": "#F5E4CA",
+    "hairline": "#FFFFFF14",
+    "error": "#E49B94",
+    "success": "#B6C7AD"
+  },
+  "light": {
+    "background": "#F4F2EF",
+    "surface": "#FFFFFF",
+    "raised": "#EAE7E2",
+    "text": "#171715",
+    "secondary": "#62605D",
+    "accent": "#806B53",
+    "highlight": "#B59E81",
+    "hairline": "#00000017",
+    "error": "#A33C32",
+    "success": "#476647"
+  },
+  "spacingDp": [
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    32,
+    40
+  ],
+  "layoutDp": {
+    "gutter": 20,
+    "compactGutter": 16,
+    "gridGap": 12,
+    "minTouch": 48,
+    "inputHeight": 54,
+    "iconBox": 24,
+    "cardRadius": 12,
+    "mediaRadius": 14,
+    "innerRadius": 10,
+    "sheetRadius": 18,
+    "navHeight": 64,
+    "miniPlayerHeight": 64
+  },
+  "typography": {
+    "family": "Inter (licensed Cyrillic; fallback Android sans)",
+    "weights": [
+      400,
+      500,
+      600
+    ],
+    "wordmarkSp": 32,
+    "titleSp": 24,
+    "sectionSp": 19,
+    "bodySp": 15,
+    "secondarySp": 13,
+    "metadataSp": 12
+  },
+  "motionMs": {
+    "pressDown": 80,
+    "pressUp": 120,
+    "selection": 160,
+    "fade": 200,
+    "tab": 220,
+    "menu": 240,
+    "sheet": 260,
+    "player": 320,
+    "completion": 220,
+    "hideControls": 180,
+    "splashMax": 600
+  },
+  "curves": {
+    "entry": [
+      0.16,
+      1,
+      0.3,
+      1
+    ],
+    "standard": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "exit": [
+      0.4,
+      0,
+      1,
+      1
+    ]
+  },
+  "motionRules": {
+    "pressScale": 0.985,
+    "tabTranslationDp": [
+      4,
+      8
+    ],
+    "staticEclipse": true,
+    "overshoot": false,
+    "respectSystemAnimatorScale": true,
+    "progressOnlyActual": true
+  },
+  "removed": [
+    "MP3 bitrate selector",
+    "brightness/volume gestures",
+    "create folders",
+    "create playlists"
+  ],
+  "nav": [
+    "Главная",
+    "Медиатека",
+    "Загрузки"
+  ]
+}
