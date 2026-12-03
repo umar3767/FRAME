@@ -14,9 +14,9 @@ data class Source(val url: String, val title: String, val duration: Long?, val c
 
 class HttpMedia {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .dns { host -> InetAddress.getAllByName(host).toList().also { addresses ->
+        .dns(object : Dns { override fun lookup(hostname: String) = InetAddress.getAllByName(hostname).toList().also { addresses ->
             if (addresses.isEmpty() || addresses.any { !Rules.publicAddress(it) }) throw IOException("Адрес недоступен")
-        } }.connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
+        } }).connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
 
     fun open(url: String, range: String? = null): Response {
         var uri = Rules.url(url)

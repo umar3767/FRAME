@@ -1,11 +1,16 @@
 package com.frame.eclipse
 
+import kotlinx.coroutines.launch
 import android.app.Application
 import androidx.room.Room
 import com.frame.eclipse.data.*
 import com.frame.eclipse.acquisition.*
 
 class FrameApp : Application() {
+    private val storageScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1))
+    fun savePosition(id: String, ms: Long) {
+        storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
+    }
     val db by lazy { Room.databaseBuilder(this, FrameDb::class.java, "frame.db").build() }
     val media by lazy { MediaRepository(this, db) }
     val prefs by lazy { Preferences(this) }
