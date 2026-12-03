@@ -1,0 +1,2 @@
+# Repository instructions
+Read FRAME_MASTER.md, DESIGN.md, QA.md, PROGRESS.md and START.md before implementation. These are the normative project contracts. Work only on FRAME. No fake production behavior or invented test passes; update progress with exact evidence; preserve existing functionality and data; do not change approved visual direction or removed features. No credentials in source or logs. Use authorized media only. Continue from earliest incomplete milestone. Verify builds and tests before commit. If blocked record why and continue unrelated safe tasks. 
