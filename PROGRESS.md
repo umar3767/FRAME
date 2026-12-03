@@ -18,3 +18,6 @@ Append concise entry: UTC date; phase; status; branch/commit; files/modules chan
 G0–G5: NOT RUN. App status: NOT READY. APK: none. CI: not configured. Reference images: both approved compressed previews in repo; original PNGs not included. Owner device tests: NOT RUN. Current documentation upgrade does not change any app code.
 
 Documentation handoff v2.1: both approved image previews verified against locally encoded Git blob hashes; supplemental vector layout guides, machine-readable tokens and phone delivery procedure added. No implementation or app QA has yet occurred.
+
+## Implementation checkpoint — 2026-12-03 · feature/frame-android
+Baseline dd0de91. Reviewed both approved WebPs, both SVGs, tokens and normative documents. Created the native build, Room catalog, local file repository, URL rules, engine spike, owned fixture and the acceptance ledger. Android SDK 36 and build-tools 35.0.0 were obtained from Google's published package index and verified by checksum. Gradle 8.13 distribution SHA-256 verified. Initial Gradle configuration failed with JAVA_COMPILER on the preinstalled JRE. Retrying with Temurin JDK 17. Local /dev/kvm absent. Actual Android probes, release key, remote authorized input and owner smoke remain open. See docs/qa/runtime.md.
