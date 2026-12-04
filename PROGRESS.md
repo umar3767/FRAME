@@ -1,20 +1,22 @@
 # FRAME — execution ledger v2.0
-Last verified documentation revision: 2026-12-03. User approved functionality (52 capabilities; exclusions documented), ECLIPSE visual direction, home and screen board, restrained smooth animation. Repository currently documentation only. No app source, build, real tests, signing secrets, or release APK have been produced in this revision. No phase may be marked complete based on this document.
-| Phase | Status | Gate / next concrete output |
+## Проверенный срез на 4 декабря 2026, ветка feature/frame-android
+
+Исходная документация в main — dd0de91. Реализация и история исправлений доступны в [PR №1](https://github.com/umar3767/FRAME/pull/1). Ветка содержит приложение, CI, тестовые медиа и установочный APK в GitHub Actions.
+
+| Этап | Состояние | Следующий критерий |
 |---|---|---|
-| P00 toolchain & engine feasibility | NOT STARTED | compatible version lock, license/ABI/16KB audit, installed Android spike with authorized MP4/MP3 and actual probes |
-| P01 foundation | NOT STARTED | reproducible Gradle wrapper, native navigation/theme/state/Room/CI, tested empty UI |
-| P02 library/video | NOT STARTED | import, library ops, offline video, gesture/lifecycle tests |
-| P03 audio | NOT STARTED | MediaSessionService, background/lock, queue/timer/EQ/mini-player tests |
-| P04 acquisition | NOT STARTED | real adapter, format selection/share, durable queue, conversion, failure recovery |
-| P05 remaining features | NOT STARTED | settings, storage, export/history/favorites, update check |
-| P06 ECLIPSE visual QA | NOT STARTED | all real screenshots/themes, motion metrics, accessibility, comparison |
-| P07 delivery | NOT STARTED | full evidence, signed APK and hash, upgrade, owner device smoke |
-## Current checkpoint
-Next: P00. Read all docs, inspect repo, establish dependency versions and actual Android environment. Do not spend entire session on theoretical design. If engine blocked, document and implement independent modules, while retaining P00/P04 critical gate. Visual reference previews, supplemental vector layouts and JSON tokens are checked in at docs/design/reference; original full-resolution PNGs are not included. Start using these repository files, no manual attachment required. Package ID/minSdk suggested, not frozen until P00. Signing key not configured; never create/commit secret or claim signed final. User uses Android phone only.
+| P00 | Android runtime собран для ARM64/x86_64. Проверено выравнивание вложенных библиотек. | Установленный APK, реальные MP4/MP3, внешний разрешённый источник |
+| P01 | Kotlin/Compose, Room, DataStore, темы, CI и сборка работают | Проверка начальных состояний на Android |
+| P02 | Импорт, библиотека, операции с файлами, жесты видео реализованы | Сценарии устройства, ошибки и восстановление |
+| P03 | MediaSession, очередь, таймер и EQ реализованы | Пять минут при блокировке, транспорт и взаимодействие с видео |
+| P04 | Очередь, проверка результата, обработка сети и журнал публикации реализованы | Отказ источника, повтор, отмена и восстановление частичной загрузки |
+| P05 | Настройки, история, экспорт и внешняя папка реализованы | Разрешения SAF, обновление и проверка на устройстве |
+| P06 | Экраны и анимации ECLIPSE реализуются | Скриншоты, сравнение, замеры кадров и доступность |
+| P07 | Отдельный preview-пакет; подготовлена проверка подписи/ABI/SHA | Постоянная подпись, обновление на месте и отчёт владельца |
+
 ## Required checkpoint after each milestone and before context limit
 Append concise entry: UTC date; phase; status; branch/commit; files/modules changed; requirement IDs; exact commands and outcomes (including failed checks); evidence links/paths; dependencies and decisions; bugs/severity; next exact command/action; remaining user-only blockers. Update phase table based on real evidence; retain earlier history. Maintain docs/qa/traceability.md and docs/qa/release-report.md when implementation begins. If task interrupted, save/commit coherent work on working branch and log what is uncommitted or incomplete; no fake completion.
-## Completion state
+## Historical documentation-only handoff at dd0de91
 G0–G5: NOT RUN. App status: NOT READY. APK: none. CI: not configured. Reference images: both approved compressed previews in repo; original PNGs not included. Owner device tests: NOT RUN. Current documentation upgrade does not change any app code.
 
 Documentation handoff v2.1: both approved image previews verified against locally encoded Git blob hashes; supplemental vector layout guides, machine-readable tokens and phone delivery procedure added. No implementation or app QA has yet occurred.
@@ -33,3 +35,6 @@ Reconciled f970b4e with GitHub Actions run 47174631827: wrapper, unit tests, bot
 
 ## Transfer, playback and integrity checks
 Added legal job transitions, network waiting and Wi-Fi preference wake-up, startup interruption recovery, safer export to an empty destination, range-cached direct metadata reads with a real thumbnail, and paused restoration of the audio queue and transport settings. Added APK tests for migration from the checked-in v1 schema, five-minute locked audio plus media key pause, and separate real-source runs for the supplied YouTube URL and the direct Blender-published MP4. Local lintDebug, testDebugUnitTest, assembleDebug and assembleDebugAndroidTest succeeded on 2026-12-04. Physical-device and release-signature results remain outstanding.
+
+## 2026-12-04 · исправление среды проверок Android
+Запуски 47249385679 и 47250267775 построили APK, модульные тесты и Lint прошли. Хост второго запуска сообщил: требуется 7372,80 МБ для userdata при доступных 4350,49 МБ. Устройство не загрузилось, поэтому эти запуски не подтверждают поведение приложения. Теперь отдельная чистая машина CI устанавливает готовые APK основного приложения и тестов, записывает их SHA-256, проверяет вывод AndroidJUnitRunner и сохраняет журналы и снимки. Локально также проходят lintRelease, assembleRelease и testReleaseUnitTest. Релизный файл локальной сборки без подписи. Отдельный workflow для постоянной подписи требует владельческого ключа.

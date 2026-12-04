@@ -2,7 +2,6 @@ package com.frame.eclipse
 
 import android.Manifest
 import android.content.*
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,7 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
@@ -32,167 +31,645 @@ import com.frame.eclipse.data.*
 import com.frame.eclipse.domain.Rules
 import com.frame.eclipse.playback.AudioService
 import com.frame.eclipse.ui.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
 import java.util.UUID
+import kotlinx.coroutines.*
 
 class MainActivity : ComponentActivity() {
-    private var shared by mutableStateOf<Pair<String,String>?>(null)
+    private var shared by mutableStateOf<Pair<String, String>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen();super.onCreate(savedInstanceState);enableEdgeToEdge()
-        if(savedInstanceState==null) accept(intent)
-        setContent {Frame()}
-    }
-    override fun onNewIntent(intent: Intent) {super.onNewIntent(intent);setIntent(intent);accept(intent)}
-    private fun accept(intent: Intent?) {
-        if(intent?.action==Intent.ACTION_SEND && intent.type=="text/plain")
-            shared=UUID.randomUUID().toString() to intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(4097)
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) accept(intent)
+        setContent { Frame() }
     }
 
-    @Composable private fun Frame() {
-        val app=application as FrameApp;val dao=app.db.catalog()
-        val catalog=remember{dao.media()};val queue=remember{dao.jobs()}
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        accept(intent)
+    }
+
+    private fun accept(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain")
+            shared =
+                UUID.randomUUID().toString() to
+                    intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(4097)
+    }
+
+    @Composable
+    private fun Frame() {
+        val app = application as FrameApp
+        val dao = app.db.catalog()
+        val catalog = remember { dao.media() }
+        val queue = remember { dao.jobs() }
         val items by catalog.collectAsStateWithLifecycle(emptyList())
         val jobs by queue.collectAsStateWithLifecycle(emptyList())
-        val prefs by app.prefs.values.collectAsStateWithLifecycle(androidx.datastore.preferences.core.emptyPreferences())
-        val dark=when(prefs[Preferences.theme]) {"light"->false;"dark"->true;else->isSystemInDarkTheme()}
-        var tab by rememberSaveable {mutableIntStateOf(0)};var route by rememberSaveable {mutableStateOf("")}
-        var url by rememberSaveable {mutableStateOf("")};var review by rememberSaveable {mutableStateOf<String?>(null)}
-        var replacement by rememberSaveable {mutableStateOf<String?>(null)}
-        var explicitVideo by remember {mutableStateOf(false)}
-        var videoId by rememberSaveable {mutableStateOf<String?>(null)}
-        var menuId by rememberSaveable {mutableStateOf<String?>(null)};var renameId by rememberSaveable {mutableStateOf<String?>(null)}
-        var newTitle by rememberSaveable {mutableStateOf("")};var deleted by rememberSaveable {mutableStateOf(arrayListOf<String>())}
-        var exportId by rememberSaveable {mutableStateOf<String?>(null)}
-        var controller by remember {mutableStateOf<MediaController?>(null)}
-        var audioId by remember {mutableStateOf<String?>(null)};var playing by remember {mutableStateOf(false)}
-        val scope=rememberCoroutineScope();val snack=remember{SnackbarHostState()}
-        fun notify(s:String){scope.launch {snack.currentSnackbarData?.dismiss();snack.showSnackbar(s)}}
-        fun work(f:suspend ()->Unit){scope.launch {try {f()} catch(e:CancellationException){throw e} catch(_:Exception){notify("Не удалось выполнить действие. Проверьте файл, доступ и свободную память")}}}
-        fun inspect(text:String) {
-            if(runCatching {Rules.url(text)}.isFailure){notify("Введите одну полную ссылку HTTPS");return}
-            review=text.trim()
-        }
-        fun receive(text:String) {url=text;tab=0;route="";videoId=null;inspect(text)}
-        LaunchedEffect(shared) {shared?.let {(_,s)->shared=null
-            if((url.isNotBlank() && url!=s) || review!=null)replacement=s else receive(s)
-        }}
-        DisposableEffect(Unit) {
-            val token=SessionToken(this@MainActivity,ComponentName(this@MainActivity,AudioService::class.java))
-            val future=MediaController.Builder(this@MainActivity,token).buildAsync()
-            var alive=true
-            val listener=object:Player.Listener {
-                override fun onEvents(player:Player,events:Player.Events){audioId=player.currentMediaItem?.mediaId;playing=player.isPlaying}
-                override fun onPlayerError(error:PlaybackException){notify("Не удалось воспроизвести аудио")}
+        val prefs by
+            app.prefs.values.collectAsStateWithLifecycle(
+                androidx.datastore.preferences.core.emptyPreferences()
+            )
+        val dark =
+            when (prefs[Preferences.theme]) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
             }
-            future.addListener({if(alive)runCatching {future.get()}.onSuccess {c->controller=c;c.addListener(listener);audioId=c.currentMediaItem?.mediaId;playing=c.isPlaying}
-                .onFailure {notify("Нет связи с аудиоплеером")}},ContextCompat.getMainExecutor(this@MainActivity))
-            onDispose {alive=false;controller?.removeListener(listener);MediaController.releaseFuture(future)}
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var route by rememberSaveable { mutableStateOf("") }
+        var url by rememberSaveable { mutableStateOf("") }
+        var review by rememberSaveable { mutableStateOf<String?>(null) }
+        var replacement by rememberSaveable { mutableStateOf<String?>(null) }
+        var explicitVideo by remember { mutableStateOf(false) }
+        var videoId by rememberSaveable { mutableStateOf<String?>(null) }
+        var menuId by rememberSaveable { mutableStateOf<String?>(null) }
+        var renameId by rememberSaveable { mutableStateOf<String?>(null) }
+        var newTitle by rememberSaveable { mutableStateOf("") }
+        var deleted by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+        var exportId by rememberSaveable { mutableStateOf<String?>(null) }
+        var controller by remember { mutableStateOf<MediaController?>(null) }
+        var audioId by remember { mutableStateOf<String?>(null) }
+        var playing by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        val snack = remember { SnackbarHostState() }
+        fun notify(s: String) {
+            scope.launch {
+                snack.currentSnackbarData?.dismiss()
+                snack.showSnackbar(s)
+            }
         }
-        val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-        fun notifications(){if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)permission.launch(Manifest.permission.POST_NOTIFICATIONS)}
-        fun play(item:Media,list:List<Media> = items) {
-            val c=controller
-            if(c==null){notify("Подключение к плееру. Повторите через секунду");return}
-            if(!app.media.file(item).isFile){notify("Файл недоступен. Импортируйте его повторно");return}
-            if(item.video){c.pause();c.clearMediaItems();audioId=null;explicitVideo=true;videoId=item.id;route="video";return}
-            if(c.currentMediaItem?.mediaId!=item.id) {
-                val audio=list.filter {!it.video && app.media.file(it).isFile}.ifEmpty {listOf(item)}
-                val playlist=audio.map(app.media::playbackItem)
-                c.setMediaItems(playlist,audio.indexOfFirst {it.id==item.id}.coerceAtLeast(0),Rules.resume(item.position,item.duration))
+        fun work(f: suspend () -> Unit) {
+            scope.launch {
+                try {
+                    f()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    notify(getString(R.string.action_failed))
+                }
+            }
+        }
+        fun inspect(text: String) {
+            if (runCatching { Rules.url(text) }.isFailure) {
+                notify(getString(R.string.single_https))
+                return
+            }
+            review = text.trim()
+        }
+        fun receive(text: String) {
+            url = text
+            tab = 0
+            route = ""
+            videoId = null
+            inspect(text)
+        }
+        LaunchedEffect(shared) {
+            shared?.let { (_, s) ->
+                shared = null
+                if ((url.isNotBlank() && url != s) || review != null) replacement = s
+                else receive(s)
+            }
+        }
+        DisposableEffect(Unit) {
+            val token =
+                SessionToken(
+                    this@MainActivity,
+                    ComponentName(this@MainActivity, AudioService::class.java),
+                )
+            val future = MediaController.Builder(this@MainActivity, token).buildAsync()
+            var alive = true
+            val listener =
+                object : Player.Listener {
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        audioId = player.currentMediaItem?.mediaId
+                        playing = player.isPlaying
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        notify(getString(R.string.audio_failed))
+                    }
+                }
+            future.addListener(
+                {
+                    if (alive)
+                        runCatching { future.get() }
+                            .onSuccess { c ->
+                                controller = c
+                                c.addListener(listener)
+                                audioId = c.currentMediaItem?.mediaId
+                                playing = c.isPlaying
+                            }
+                            .onFailure { notify(getString(R.string.audio_disconnected)) }
+                },
+                ContextCompat.getMainExecutor(this@MainActivity),
+            )
+            onDispose {
+                alive = false
+                controller?.removeListener(listener)
+                MediaController.releaseFuture(future)
+            }
+        }
+        val permission =
+            rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        fun notifications() {
+            if (
+                Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+            )
+                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        fun play(item: Media, list: List<Media> = items) {
+            val c = controller
+            if (c == null) {
+                notify(getString(R.string.audio_connecting))
+                return
+            }
+            if (!app.media.file(item).isFile) {
+                notify(getString(R.string.reimport))
+                return
+            }
+            if (item.video) {
+                c.pause()
+                c.clearMediaItems()
+                audioId = null
+                explicitVideo = true
+                videoId = item.id
+                route = "video"
+                return
+            }
+            if (c.currentMediaItem?.mediaId != item.id) {
+                val audio =
+                    list.filter { !it.video && app.media.file(it).isFile }.ifEmpty { listOf(item) }
+                val playlist = audio.map(app.media::playbackItem)
+                c.setMediaItems(
+                    playlist,
+                    audio.indexOfFirst { it.id == item.id }.coerceAtLeast(0),
+                    Rules.resume(item.position, item.duration),
+                )
                 c.prepare()
             }
-            c.play();audioId=item.id;route="audio";notifications()
+            c.play()
+            audioId = item.id
+            route = "audio"
+            notifications()
         }
-        val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {uris->
-            work {var failed=0;for(uri in uris){try{app.media.import(uri)}catch(e:Exception){if(e is CancellationException)throw e;failed++}}
-                if(uris.isNotEmpty())notify("Добавлено · "+(uris.size-failed)+(if(failed>0)" · Ошибок · "+failed else ""))}
-        }
-        val export=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {result->
-            val uri=result.data?.data;val item=items.find {it.id==exportId}
-            if(result.resultCode==RESULT_OK && uri!=null && item!=null) work {app.media.export(item,uri);notify("Файл экспортирован")}
-        }
-        fun enqueue(rows:List<JobRow>) {work {dao.enqueue(rows);TransferService.start(this@MainActivity);route="";tab=2;notifications()}}
-        val audio=items.find {it.id==audioId};val video=items.find {it.id==videoId}
-        val holder=rememberSaveableStateHolder()
-        val returnRoute=rememberSaveable {mutableStateOf("")}
-        fun close(){if(route=="audio" || route=="video"){route=returnRoute.value;videoId=null}else route=""}
-        fun launchPlayer(item:Media,list:List<Media> = items){returnRoute.value=route;play(item,list)}
-        BackHandler(route.isNotEmpty() || tab!=0) {if(route.isNotEmpty())close() else tab=0}
-        Eclipse(if(route=="video")true else dark) {
-            val view=LocalView.current
-            SideEffect {
-                val bars=androidx.core.view.WindowCompat.getInsetsController(window,view)
-                bars.isAppearanceLightStatusBars=!dark && route!="video";bars.isAppearanceLightNavigationBars=!dark && route!="video"
+        val import =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
+                uris ->
+                work {
+                    var failed = 0
+                    for (uri in uris) {
+                        try {
+                            app.media.import(uri)
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            failed++
+                        }
+                    }
+                    if (uris.isNotEmpty())
+                        notify(
+                            getString(R.string.added_count) +
+                                (uris.size - failed) +
+                                (if (failed > 0) getString(R.string.error_count) + failed else "")
+                        )
+                }
             }
-            Surface(Modifier.fillMaxSize(),color=colors.background,contentColor=colors.onSurface) {
-                Box(Modifier.fillMaxSize().then(if(route=="video")Modifier else Modifier.safeDrawingPadding())) {
+        val export =
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+                result ->
+                val uri = result.data?.data
+                val item = items.find { it.id == exportId }
+                if (result.resultCode == RESULT_OK && uri != null && item != null)
+                    work {
+                        app.media.export(item, uri)
+                        notify(getString(R.string.exported))
+                    }
+            }
+        fun enqueue(rows: List<JobRow>) {
+            work {
+                dao.enqueue(rows)
+                TransferService.start(this@MainActivity)
+                route = ""
+                tab = 2
+                notifications()
+            }
+        }
+        val audio = items.find { it.id == audioId }
+        val video = items.find { it.id == videoId }
+        var previousRoute by remember { mutableStateOf(route) }
+        val playerFade =
+            remember(route) {
+                Animatable(if (route == "audio" || previousRoute == "audio") 0f else 1f)
+            }
+        LaunchedEffect(route) {
+            previousRoute = route
+            if (playerFade.value < 1f)
+                playerFade.animateTo(1f, tween(Motion.player, easing = easing))
+        }
+        val holder = rememberSaveableStateHolder()
+        val returnRoute = rememberSaveable { mutableStateOf("") }
+        fun close() {
+            if (route == "audio" || route == "video") {
+                route = returnRoute.value
+                videoId = null
+            } else route = ""
+        }
+        fun launchPlayer(item: Media, list: List<Media> = items) {
+            returnRoute.value = route
+            play(item, list)
+        }
+        BackHandler(route.isNotEmpty() || tab != 0) { if (route.isNotEmpty()) close() else tab = 0 }
+        Eclipse(if (route == "video") true else dark) {
+            val view = LocalView.current
+            SideEffect {
+                val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                bars.isAppearanceLightStatusBars = !dark && route != "video"
+                bars.isAppearanceLightNavigationBars = !dark && route != "video"
+            }
+            Surface(
+                Modifier.fillMaxSize(),
+                color = colors.background,
+                contentColor = colors.onSurface,
+            ) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .then(if (route == "video") Modifier else Modifier.safeDrawingPadding())
+                ) {
                     Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f)) {
-                            when(route) {
-                                "settings"->PreferencesScreen(app,items,{close()},::notify)
-                                "history"->Library(items,true,::launchPlayer,{menuId=it.id},{import.launch(arrayOf("video/*","audio/*"))},{},{deleted=ArrayList(it.map {m->m.id})})
-                                "video"->if(video!=null) VideoScreen(video,prefs[Preferences.seek] ?: 10,prefs[Preferences.hold] ?: 2f,{close()},explicitVideo) else Notice("Загрузка медиатеки…")
-                                "audio"->if(audio!=null && controller!=null) AudioScreen(audio,controller!!,{close()},{work {dao.favorite(audio.id)}},::notify) else Notice("Нет активного аудио")
-                                else->AnimatedContent(tab,transitionSpec={ (fadeIn(tween(220,easing=easing))+slideInVertically(tween(220,easing=easing)){6}) togetherWith fadeOut(tween(180)) },label="navigation") {page->
-                                    holder.SaveableStateProvider(page) {
-                                        when(page) {
-                                            0->Home(items,url,{url=it},{inspect(url)},{route="settings"},{tab=1},{route="history"},{launchPlayer(it)},{menuId=it.id})
-                                            1->Library(items,false,::launchPlayer,{menuId=it.id},{import.launch(arrayOf("video/*","audio/*"))},{route="history"},{deleted=ArrayList(it.map {m->m.id})})
-                                            else->Downloads(jobs,{id->items.find {it.id==id}?.let {launchPlayer(it)} ?: notify("Файл удалён")},
-                                                {id->TransferService.start(this@MainActivity,id)},{id->TransferService.start(this@MainActivity,pause=id)},{id->work {dao.restart(id);TransferService.start(this@MainActivity)}})
+                        Box(Modifier.weight(1f).graphicsLayer { alpha = playerFade.value }) {
+                            when (route) {
+                                "settings" -> PreferencesScreen(app, items, { close() }, ::notify)
+                                "history" ->
+                                    Library(
+                                        items,
+                                        true,
+                                        ::launchPlayer,
+                                        { menuId = it.id },
+                                        { import.launch(arrayOf("video/*", "audio/*")) },
+                                        {},
+                                        { deleted = ArrayList(it.map { m -> m.id }) },
+                                    )
+                                "video" ->
+                                    if (video != null)
+                                        VideoScreen(
+                                            video,
+                                            prefs[Preferences.seek] ?: 10,
+                                            prefs[Preferences.hold] ?: 2f,
+                                            { close() },
+                                            explicitVideo,
+                                        )
+                                    else Notice(getString(R.string.library_loading))
+                                "audio" ->
+                                    if (audio != null && controller != null)
+                                        AudioScreen(
+                                            audio,
+                                            controller!!,
+                                            { close() },
+                                            { work { dao.favorite(audio.id) } },
+                                            ::notify,
+                                        )
+                                    else Notice(getString(R.string.no_audio))
+                                else ->
+                                    AnimatedContent(
+                                        tab,
+                                        transitionSpec = {
+                                            (fadeIn(tween(Motion.tab, easing = easing)) +
+                                                slideInVertically(
+                                                    tween(Motion.tab, easing = easing)
+                                                ) {
+                                                    6
+                                                }) togetherWith fadeOut(tween(180))
+                                        },
+                                        label = "navigation",
+                                    ) { page ->
+                                        holder.SaveableStateProvider(page) {
+                                            when (page) {
+                                                0 ->
+                                                    Home(
+                                                        items,
+                                                        url,
+                                                        { url = it },
+                                                        { inspect(url) },
+                                                        { route = "settings" },
+                                                        { tab = 1 },
+                                                        { route = "history" },
+                                                        { launchPlayer(it) },
+                                                        { menuId = it.id },
+                                                    )
+                                                1 ->
+                                                    Library(
+                                                        items,
+                                                        false,
+                                                        ::launchPlayer,
+                                                        { menuId = it.id },
+                                                        {
+                                                            import.launch(
+                                                                arrayOf("video/*", "audio/*")
+                                                            )
+                                                        },
+                                                        { route = "history" },
+                                                        {
+                                                            deleted =
+                                                                ArrayList(it.map { m -> m.id })
+                                                        },
+                                                    )
+                                                else ->
+                                                    Downloads(
+                                                        jobs,
+                                                        { id ->
+                                                            items
+                                                                .find { it.id == id }
+                                                                ?.let { launchPlayer(it) }
+                                                                ?: notify(
+                                                                    getString(R.string.file_deleted)
+                                                                )
+                                                        },
+                                                        { id ->
+                                                            TransferService.start(
+                                                                this@MainActivity,
+                                                                id,
+                                                            )
+                                                        },
+                                                        { id ->
+                                                            TransferService.start(
+                                                                this@MainActivity,
+                                                                pause = id,
+                                                            )
+                                                        },
+                                                        { id ->
+                                                            work {
+                                                                dao.restart(id)
+                                                                TransferService.start(
+                                                                    this@MainActivity
+                                                                )
+                                                            }
+                                                        },
+                                                    )
+                                            }
                                         }
                                     }
-                                }
                             }
                         }
-                        if(route !in listOf("audio","video")) {
-                            if(audio!=null) Row(Modifier.fillMaxWidth().heightIn(min=60.dp).background(colors.surfaceVariant).clickable {returnRoute.value=route;route="audio"}.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Art(audio,Modifier.size(40.dp));Spacer(Modifier.width(12.dp));Label(audio.title,modifier=Modifier.weight(1f))
-                                Action(if(playing)Icons.Outlined.Pause else Icons.Outlined.PlayArrow,"Воспроизведение"){controller?.let {if(it.isPlaying)it.pause() else it.play()}}
-                                Action(Icons.Outlined.Close,"Закрыть аудио"){controller?.stop();controller?.clearMediaItems();audioId=null}
-                            }
-                            BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
-                                Row(Modifier.fillMaxSize(),verticalAlignment=Alignment.CenterVertically) {
-                                    listOf(Icons.Outlined.Home,Icons.Outlined.SmartDisplay,Icons.Outlined.FileDownload).forEachIndexed {i,icon->
-                                        Box(Modifier.weight(1f),contentAlignment=Alignment.Center){Action(icon,listOf("Главная","Медиатека","Загрузки")[i]){route="";tab=i}}
+                        if (route !in listOf("audio", "video")) {
+                            if (audio != null)
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .heightIn(min = 60.dp)
+                                        .background(colors.surfaceVariant)
+                                        .clickable {
+                                            returnRoute.value = route
+                                            route = "audio"
+                                        }
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Art(audio, Modifier.size(40.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Label(audio.title, modifier = Modifier.weight(1f))
+                                    Action(
+                                        if (playing) Icons.Outlined.Pause
+                                        else Icons.Outlined.PlayArrow,
+                                        getString(R.string.playback),
+                                    ) {
+                                        controller?.let {
+                                            if (it.isPlaying) it.pause() else it.play()
+                                        }
+                                    }
+                                    Action(Icons.Outlined.Close, getString(R.string.close_audio)) {
+                                        controller?.stop()
+                                        controller?.clearMediaItems()
+                                        audioId = null
                                     }
                                 }
-                                val width=maxWidth/3
-                                val offset by animateDpAsState(width*tab+width/2-14.dp,tween(220,easing=easing),label="tab")
-                                Box(Modifier.align(Alignment.BottomStart).offset(x=offset,y=(-6).dp).size(28.dp,2.dp).background(colors.primary))
+                            BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
+                                Row(
+                                    Modifier.fillMaxSize(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    listOf(
+                                            Icons.Outlined.Home,
+                                            Icons.Outlined.SmartDisplay,
+                                            Icons.Outlined.FileDownload,
+                                        )
+                                        .forEachIndexed { i, icon ->
+                                            Box(
+                                                Modifier.weight(1f),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Action(
+                                                    icon,
+                                                    listOf(
+                                                        getString(R.string.home),
+                                                        getString(R.string.library),
+                                                        getString(R.string.downloads),
+                                                    )[i],
+                                                ) {
+                                                    route = ""
+                                                    tab = i
+                                                }
+                                            }
+                                        }
+                                }
+                                val width = maxWidth / 3
+                                val offset by
+                                    animateDpAsState(
+                                        width * tab + width / 2 - 14.dp,
+                                        tween(Motion.tab, easing = easing),
+                                        label = "tab",
+                                    )
+                                Box(
+                                    Modifier.align(Alignment.BottomStart)
+                                        .offset(x = offset, y = (-6).dp)
+                                        .size(28.dp, 2.dp)
+                                        .background(colors.primary)
+                                )
                             }
                         }
                     }
-                    SnackbarHost(snack,Modifier.align(Alignment.BottomCenter).padding(bottom=64.dp))
+                    SnackbarHost(
+                        snack,
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
+                    )
                 }
-                review?.let {link-> key(link){FormatSheet(app,link,{review=null}) {sources,height->
-                    val dest=prefs[Preferences.destination]?.ifBlank {null}
-                    review=null;enqueue(sources.map {s->JobRow(UUID.randomUUID().toString(),s.url,s.title,if(height==null)"MP3" else "MP4",height,dest,System.currentTimeMillis())})
-                }}}
-                replacement?.let {s->AlertDialog(onDismissRequest={replacement=null},title={Text("Заменить текущую ссылку?")},
-                    confirmButton={TextButton(onClick={replacement=null;review=null;receive(s)}){Text("Заменить")}},dismissButton={TextButton(onClick={replacement=null}){Text("Отмена")}})}
-                items.find {it.id==menuId}?.let {m->
-                    val options=listOf(if(m.favorite)"Убрать из избранного" else "В избранное","Переименовать","Экспортировать","Поделиться")+
-                        (if(m.video)listOf("Преобразовать в MP3")else emptyList())+"Удалить"
-                    Choices(m.title,options,{menuId=null}) {s->when(s){
-                        "Переименовать"->{renameId=m.id;newTitle=m.title}
-                        "Удалить"->deleted=arrayListOf(m.id)
-                        "Преобразовать в MP3"->enqueue(listOf(JobRow(UUID.randomUUID().toString(),"media:"+m.id,m.title.substringBeforeLast('.',m.title),"MP3",null,prefs[Preferences.destination]?.ifBlank {null},System.currentTimeMillis())))
-                        "Экспортировать"->{exportId=m.id;export.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).setType(m.mime).addCategory(Intent.CATEGORY_OPENABLE)
-                            .putExtra(Intent.EXTRA_TITLE,m.title.substringBeforeLast('.',m.title)+"."+m.fileName.substringAfterLast('.')))}
-                        "Поделиться"->{val uri=app.media.share(m);startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(m.mime).putExtra(Intent.EXTRA_STREAM,uri)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply {clipData=ClipData.newRawUri("FRAME",uri)},null))}
-                        else->work {dao.favorite(m.id)}
-                    }}
+                review?.let { link ->
+                    key(link) {
+                        FormatSheet(app, link, { review = null }) { sources, height ->
+                            val dest = prefs[Preferences.destination]?.ifBlank { null }
+                            review = null
+                            enqueue(
+                                sources.map { s ->
+                                    JobRow(
+                                        UUID.randomUUID().toString(),
+                                        s.url,
+                                        s.title,
+                                        if (height == null) "MP3" else "MP4",
+                                        height,
+                                        dest,
+                                        System.currentTimeMillis(),
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
-                renameId?.let {id->AlertDialog(onDismissRequest={renameId=null},title={Text("Название в медиатеке")},text={OutlinedTextField(newTitle,{newTitle=it},singleLine=true)},
-                    confirmButton={TextButton(enabled=newTitle.isNotBlank(),onClick={work {dao.rename(id,Rules.title(newTitle))};renameId=null}){Text("Сохранить")}},
-                    dismissButton={TextButton(onClick={renameId=null}){Text("Отмена")}})}
-                if(deleted.isNotEmpty()){val remove=items.filter {it.id in deleted}
-                    AlertDialog(onDismissRequest={deleted=arrayListOf()},title={Text("Удалить из медиатеки?")},text={Text("Файлов · "+remove.size+" · "+bytes(remove.sumOf {it.bytes})+". Исходные файлы импорта сохранятся.")},
-                        confirmButton={TextButton(onClick={deleted=arrayListOf();work {for(m in remove){if(m.id==audioId){controller?.stop();controller?.clearMediaItems()};app.media.delete(m)}}}){Text("Удалить")}},
-                        dismissButton={TextButton(onClick={deleted=arrayListOf()}){Text("Отмена")}})
+                replacement?.let { s ->
+                    AlertDialog(
+                        onDismissRequest = { replacement = null },
+                        title = { Text(getString(R.string.replace_link)) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    replacement = null
+                                    review = null
+                                    receive(s)
+                                }
+                            ) {
+                                Text(getString(R.string.replace))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { replacement = null }) {
+                                Text(getString(R.string.cancel))
+                            }
+                        },
+                    )
+                }
+                items
+                    .find { it.id == menuId }
+                    ?.let { m ->
+                        val options =
+                            listOf(
+                                if (m.favorite) getString(R.string.remove_favorite)
+                                else getString(R.string.add_favorite),
+                                getString(R.string.rename),
+                                getString(R.string.export_file),
+                                getString(R.string.share_file),
+                            ) +
+                                (if (m.video) listOf(getString(R.string.convert_mp3))
+                                else emptyList()) +
+                                getString(R.string.delete_file)
+                        Choices(m.title, options, { menuId = null }) { s ->
+                            when (s) {
+                                getString(R.string.rename) -> {
+                                    renameId = m.id
+                                    newTitle = m.title
+                                }
+                                getString(R.string.delete_file) -> deleted = arrayListOf(m.id)
+                                getString(R.string.convert_mp3) ->
+                                    enqueue(
+                                        listOf(
+                                            JobRow(
+                                                UUID.randomUUID().toString(),
+                                                "media:" + m.id,
+                                                m.title.substringBeforeLast('.', m.title),
+                                                "MP3",
+                                                null,
+                                                prefs[Preferences.destination]?.ifBlank { null },
+                                                System.currentTimeMillis(),
+                                            )
+                                        )
+                                    )
+                                getString(R.string.export_file) -> {
+                                    exportId = m.id
+                                    export.launch(
+                                        Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                            .setType(m.mime)
+                                            .addCategory(Intent.CATEGORY_OPENABLE)
+                                            .putExtra(
+                                                Intent.EXTRA_TITLE,
+                                                m.title.substringBeforeLast('.', m.title) +
+                                                    "." +
+                                                    m.fileName.substringAfterLast('.'),
+                                            )
+                                    )
+                                }
+                                getString(R.string.share_file) -> {
+                                    val uri = app.media.share(m)
+                                    startActivity(
+                                        Intent.createChooser(
+                                            Intent(Intent.ACTION_SEND)
+                                                .setType(m.mime)
+                                                .putExtra(Intent.EXTRA_STREAM, uri)
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                .apply {
+                                                    clipData = ClipData.newRawUri("FRAME", uri)
+                                                },
+                                            null,
+                                        )
+                                    )
+                                }
+                                else -> work { dao.favorite(m.id) }
+                            }
+                        }
+                    }
+                renameId?.let { id ->
+                    AlertDialog(
+                        onDismissRequest = { renameId = null },
+                        title = { Text(getString(R.string.library_name)) },
+                        text = {
+                            OutlinedTextField(newTitle, { newTitle = it }, singleLine = true)
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = newTitle.isNotBlank(),
+                                onClick = {
+                                    work { dao.rename(id, Rules.title(newTitle)) }
+                                    renameId = null
+                                },
+                            ) {
+                                Text(getString(R.string.save))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { renameId = null }) {
+                                Text(getString(R.string.cancel))
+                            }
+                        },
+                    )
+                }
+                if (deleted.isNotEmpty()) {
+                    val remove = items.filter { it.id in deleted }
+                    AlertDialog(
+                        onDismissRequest = { deleted = arrayListOf() },
+                        title = { Text(getString(R.string.delete_from_library)) },
+                        text = {
+                            Text(
+                                resources.getQuantityString(
+                                    R.plurals.files_count,
+                                    remove.size,
+                                    remove.size,
+                                ) +
+                                    " · " +
+                                    bytes(remove.sumOf { it.bytes }) +
+                                    getString(R.string.originals_preserved)
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    deleted = arrayListOf()
+                                    work {
+                                        for (m in remove) {
+                                            if (m.id == audioId) {
+                                                controller?.stop()
+                                                controller?.clearMediaItems()
+                                            }
+                                            app.media.delete(m)
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(getString(R.string.delete_file))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { deleted = arrayListOf() }) {
+                                Text(getString(R.string.cancel))
+                            }
+                        },
+                    )
                 }
             }
         }

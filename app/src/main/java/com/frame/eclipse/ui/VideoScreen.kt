@@ -1,6 +1,5 @@
 package com.frame.eclipse.ui
 
-import android.app.Activity
 import android.content.*
 import android.media.MediaMetadataRetriever
 import android.view.*
@@ -21,7 +20,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.*
@@ -32,177 +30,489 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.frame.eclipse.FrameApp
+import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import com.frame.eclipse.domain.Rules
-import kotlinx.coroutines.*
 import kotlin.math.abs
+import kotlinx.coroutines.*
 
 @androidx.annotation.OptIn(UnstableApi::class)
-@Composable fun VideoScreen(item: Media, step: Int, holdSpeed: Float, back: ()->Unit, startPlaying: Boolean = false) {
-    val activity=requireNotNull(androidx.activity.compose.LocalActivity.current)
-    val app=activity.application as FrameApp
-    val scope=rememberCoroutineScope();val lifecycle=LocalLifecycleOwner.current.lifecycle
-    var restored by rememberSaveable(item.id) {mutableLongStateOf(Rules.resume(item.position,item.duration))}
-    var firstPlay by rememberSaveable(item.id) {mutableStateOf(startPlaying)}
-    var sidecar by rememberSaveable(item.id) {mutableStateOf<String?>(null)}
-    val player=remember(item.id) {
-        ExoPlayer.Builder(activity).setHandleAudioBecomingNoisy(true).setAudioAttributes(AudioAttributes.DEFAULT,true).build()
-    }
+@Composable
+fun VideoScreen(
+    item: Media,
+    step: Int,
+    holdSpeed: Float,
+    back: () -> Unit,
+    startPlaying: Boolean = false,
+) {
+    val activity = requireNotNull(androidx.activity.compose.LocalActivity.current)
+    val app = activity.application as FrameApp
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var restored by
+        rememberSaveable(item.id) { mutableLongStateOf(Rules.resume(item.position, item.duration)) }
+    var firstPlay by rememberSaveable(item.id) { mutableStateOf(startPlaying) }
+    var sidecar by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
+    val player =
+        remember(item.id) {
+            ExoPlayer.Builder(activity)
+                .setHandleAudioBecomingNoisy(true)
+                .setAudioAttributes(AudioAttributes.DEFAULT, true)
+                .build()
+        }
     fun media(): MediaItem {
-        val builder=MediaItem.Builder().setMediaId(item.id).setUri(android.net.Uri.fromFile(app.media.file(item)))
+        val builder =
+            MediaItem.Builder()
+                .setMediaId(item.id)
+                .setUri(android.net.Uri.fromFile(app.media.file(item)))
         sidecar?.let {
-            val uri=android.net.Uri.parse(it)
-            val mime=activity.contentResolver.getType(uri).orEmpty()
-            val type=if(mime.contains("vtt") || android.provider.DocumentsContract.getDocumentId(uri).endsWith(".vtt",true)) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
-            builder.setSubtitleConfigurations(listOf(MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(type).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()))
+            val uri = android.net.Uri.parse(it)
+            val mime = activity.contentResolver.getType(uri).orEmpty()
+            val type =
+                if (
+                    mime.contains("vtt") ||
+                        android.provider.DocumentsContract.getDocumentId(uri).endsWith(".vtt", true)
+                )
+                    MimeTypes.TEXT_VTT
+                else MimeTypes.APPLICATION_SUBRIP
+            builder.setSubtitleConfigurations(
+                listOf(
+                    MediaItem.SubtitleConfiguration.Builder(uri)
+                        .setMimeType(type)
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                )
+            )
         }
         return builder.build()
     }
-    var visible by remember {mutableStateOf(true)};var locked by rememberSaveable {mutableStateOf(false)}
-    var full by rememberSaveable {mutableStateOf(false)};var zoom by rememberSaveable {mutableFloatStateOf(1f)}
-    var speed by rememberSaveable {mutableFloatStateOf(1f)};var menu by remember {mutableStateOf("")}
-    var position by remember {mutableLongStateOf(restored)};var playing by remember {mutableStateOf(false)}
-    var feedback by remember {mutableStateOf("")};var error by remember {mutableStateOf<String?>(null)}
-    var scrub by remember {mutableStateOf<Long?>(null)}
-    var gestureEpoch by remember {mutableIntStateOf(0)}
-    val subtitlePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null) {runCatching {activity.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}
-            sidecar=uri.toString();restored=player.currentPosition;player.setMediaItem(media(),restored);player.prepare()}
-    }
+    var visible by remember { mutableStateOf(true) }
+    var locked by rememberSaveable { mutableStateOf(false) }
+    var full by rememberSaveable { mutableStateOf(false) }
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var speed by rememberSaveable { mutableFloatStateOf(1f) }
+    var menu by remember { mutableStateOf("") }
+    var position by remember { mutableLongStateOf(restored) }
+    var playing by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var scrub by remember { mutableStateOf<Long?>(null) }
+    var gestureEpoch by remember { mutableIntStateOf(0) }
+    val subtitlePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                runCatching {
+                    activity.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+                sidecar = uri.toString()
+                restored = player.currentPosition
+                player.setMediaItem(media(), restored)
+                player.prepare()
+            }
+        }
     LaunchedEffect(player) {
-        player.setMediaItem(media(),restored);player.prepare();player.setPlaybackSpeed(speed)
-        if(firstPlay) {firstPlay=false;player.play()}
-        var lastSave=android.os.SystemClock.elapsedRealtime()
-        while(isActive) {
-            position=player.currentPosition;restored=position;playing=player.isPlaying
-            error=player.playerError?.let {"Не удалось воспроизвести файл"}
-            val now=android.os.SystemClock.elapsedRealtime()
-            if(playing && now-lastSave>=5000) {app.db.catalog().position(item.id,position,System.currentTimeMillis());lastSave=now}
+        player.setMediaItem(media(), restored)
+        player.prepare()
+        player.setPlaybackSpeed(speed)
+        if (firstPlay) {
+            firstPlay = false
+            player.play()
+        }
+        var lastSave = android.os.SystemClock.elapsedRealtime()
+        while (isActive) {
+            position = player.currentPosition
+            restored = position
+            playing = player.isPlaying
+            error = player.playerError?.let { activity.getString(R.string.video_failed) }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (playing && now - lastSave >= 5000) {
+                app.db.catalog().position(item.id, position, System.currentTimeMillis())
+                lastSave = now
+            }
             delay(220)
         }
     }
-    DisposableEffect(player,lifecycle) {
-        fun pause() {player.pause();restored=player.currentPosition;app.savePosition(item.id,restored)}
-        val observer=LifecycleEventObserver {_,event->if(event==Lifecycle.Event.ON_PAUSE)pause()}
-        val lockReceiver=object: BroadcastReceiver(){override fun onReceive(context: Context?,intent: Intent?){pause()}}
-        lifecycle.addObserver(observer);androidx.core.content.ContextCompat.registerReceiver(activity,lockReceiver,IntentFilter(Intent.ACTION_SCREEN_OFF),androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose {pause();player.release();activity.unregisterReceiver(lockReceiver);lifecycle.removeObserver(observer)}
+    DisposableEffect(player, lifecycle) {
+        fun pause() {
+            player.pause()
+            restored = player.currentPosition
+            app.savePosition(item.id, restored)
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) pause()
+        }
+        val lockReceiver =
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    pause()
+                }
+            }
+        lifecycle.addObserver(observer)
+        androidx.core.content.ContextCompat.registerReceiver(
+            activity,
+            lockReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            pause()
+            player.release()
+            activity.unregisterReceiver(lockReceiver)
+            lifecycle.removeObserver(observer)
+        }
     }
     DisposableEffect(full) {
-        val bars=WindowCompat.getInsetsController(activity.window,activity.window.decorView)
-        if(full) {bars.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;bars.hide(WindowInsetsCompat.Type.systemBars())}
-        onDispose {if(full)bars.show(WindowInsetsCompat.Type.systemBars())}
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        if (full) {
+            bars.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { if (full) bars.show(WindowInsetsCompat.Type.systemBars()) }
     }
-    BackHandler {when {menu.isNotEmpty()->menu="";full->full=false;locked->locked=false;else->back()} }
-    LaunchedEffect(visible,playing,menu,gestureEpoch,scrub) {
-        if(visible && playing && menu.isEmpty() && scrub==null && !activity.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled) {
-            delay(3100);visible=false
+    BackHandler {
+        when {
+            menu.isNotEmpty() -> menu = ""
+            full -> full = false
+            locked -> locked = false
+            else -> back()
         }
     }
-    LaunchedEffect(feedback) {if(feedback.isNotEmpty()){delay(1000);feedback=""}}
-    fun seek(ms: Long) {player.seekTo(ms.coerceIn(0,item.duration));position=player.currentPosition;gestureEpoch++}
-    val file=remember(item.id){app.media.file(item)}
+    LaunchedEffect(visible, playing, menu, gestureEpoch, scrub) {
+        if (
+            visible &&
+                playing &&
+                menu.isEmpty() &&
+                scrub == null &&
+                !activity
+                    .getSystemService(AccessibilityManager::class.java)
+                    .isTouchExplorationEnabled
+        ) {
+            delay(3100)
+            visible = false
+        }
+    }
+    LaunchedEffect(feedback) {
+        if (feedback.isNotEmpty()) {
+            delay(1000)
+            feedback = ""
+        }
+    }
+    fun seek(ms: Long) {
+        player.seekTo(ms.coerceIn(0, item.duration))
+        position = player.currentPosition
+        gestureEpoch++
+    }
+    val file = remember(item.id) { app.media.file(item) }
     Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
-        AndroidView(factory={PlayerView(it).apply {this.player=player;useController=false}},
-            update={it.scaleX=zoom;it.scaleY=zoom},modifier=Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().pointerInput(locked,step,holdSpeed,speed) {
-            if(locked) {detectTapGestures {visible=true};return@pointerInput}
-            coroutineScope {
-                val gestureScope=this
-                var priorTap=0L;var single: Job?=null
-                awaitEachGesture {
-                    val down=awaitFirstDown();val start=player.currentPosition
-                    var moved=false;var pinched=false;var held=false;var commit=false
-                    val priorSpeed=player.playbackParameters.speed
-                    val hold=gestureScope.launch {
-                        delay(350);held=true;single?.cancel()
-                        if(down.position.x>size.width/2) {player.setPlaybackSpeed(holdSpeed);feedback=holdSpeed.toString()+"×"}
-                        else {feedback="−"+step+" с";while(isActive){seek(player.currentPosition-step*1000L);delay(250)}}
-                    }
-                    try {
-                        do {
-                            val event=awaitPointerEvent()
-                            if(event.changes.size>1) {
-                                hold.cancel();single?.cancel();player.setPlaybackSpeed(priorSpeed);pinched=true;scrub=null
-                                zoom=(zoom*event.calculateZoom()).coerceIn(1f,3f);event.changes.forEach {it.consume()}
-                            } else if(!pinched) {
-                                val point=event.changes.first()
-                                val dx=point.position.x-down.position.x
-                                if(!moved && abs(dx)>viewConfiguration.touchSlop && abs(dx)>abs(point.position.y-down.position.y)) {moved=true;hold.cancel();single?.cancel();player.setPlaybackSpeed(priorSpeed)}
-                                if(moved) {scrub=(start+dx/size.width*minOf(item.duration,120000L)).toLong().coerceIn(0,item.duration);point.consume()}
+        AndroidView(
+            factory = {
+                PlayerView(it).apply {
+                    this.player = player
+                    useController = false
+                }
+            },
+            update = {
+                it.scaleX = zoom
+                it.scaleY = zoom
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            Modifier.fillMaxSize().pointerInput(locked, step, holdSpeed, speed) {
+                if (locked) {
+                    detectTapGestures { visible = true }
+                    return@pointerInput
+                }
+                coroutineScope {
+                    val gestureScope = this
+                    var priorTap = 0L
+                    var single: Job? = null
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val start = player.currentPosition
+                        var moved = false
+                        var pinched = false
+                        var held = false
+                        var commit = false
+                        val priorSpeed = player.playbackParameters.speed
+                        val hold =
+                            gestureScope.launch {
+                                delay(350)
+                                held = true
+                                single?.cancel()
+                                if (down.position.x > size.width / 2) {
+                                    player.setPlaybackSpeed(holdSpeed)
+                                    feedback = holdSpeed.toString() + "×"
+                                } else {
+                                    feedback =
+                                        "−" + step + activity.getString(R.string.seconds_suffix)
+                                    while (isActive) {
+                                        seek(player.currentPosition - step * 1000L)
+                                        delay(250)
+                                    }
+                                }
                             }
-                        } while(event.changes.any {it.pressed})
-                        commit=true
-                    } finally {hold.cancel();player.setPlaybackSpeed(priorSpeed);if(commit) scrub?.let {seek(it)};scrub=null}
-                    if(!pinched && !held && !moved) {
-                        val now=android.os.SystemClock.uptimeMillis()
-                        if(now-priorTap<=viewConfiguration.doubleTapTimeoutMillis) {
-                            single?.cancel();priorTap=0;val direction=if(down.position.x<size.width/2)-1 else 1
-                            seek(player.currentPosition+direction*step*1000L);feedback=if(direction<0)"−$step с" else "+$step с"
-                        } else {priorTap=now;single=gestureScope.launch {delay(viewConfiguration.doubleTapTimeoutMillis);visible=!visible;gestureEpoch++}}
+                        try {
+                            do {
+                                val event = awaitPointerEvent()
+                                if (event.changes.size > 1) {
+                                    hold.cancel()
+                                    single?.cancel()
+                                    player.setPlaybackSpeed(priorSpeed)
+                                    pinched = true
+                                    scrub = null
+                                    zoom = (zoom * event.calculateZoom()).coerceIn(1f, 3f)
+                                    event.changes.forEach { it.consume() }
+                                } else if (!pinched) {
+                                    val point = event.changes.first()
+                                    val dx = point.position.x - down.position.x
+                                    if (
+                                        !moved &&
+                                            abs(dx) > viewConfiguration.touchSlop &&
+                                            abs(dx) > abs(point.position.y - down.position.y)
+                                    ) {
+                                        moved = true
+                                        hold.cancel()
+                                        single?.cancel()
+                                        player.setPlaybackSpeed(priorSpeed)
+                                    }
+                                    if (moved) {
+                                        scrub =
+                                            (start +
+                                                    dx / size.width * minOf(item.duration, 120000L))
+                                                .toLong()
+                                                .coerceIn(0, item.duration)
+                                        point.consume()
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                            commit = true
+                        } finally {
+                            hold.cancel()
+                            player.setPlaybackSpeed(priorSpeed)
+                            if (commit) scrub?.let { seek(it) }
+                            scrub = null
+                        }
+                        if (!pinched && !held && !moved) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            if (now - priorTap <= viewConfiguration.doubleTapTimeoutMillis) {
+                                single?.cancel()
+                                priorTap = 0
+                                val direction = if (down.position.x < size.width / 2) -1 else 1
+                                seek(player.currentPosition + direction * step * 1000L)
+                                feedback =
+                                    if (direction < 0)
+                                        activity.getString(R.string.seek_negative, step)
+                                    else activity.getString(R.string.seek_positive, step)
+                            } else {
+                                priorTap = now
+                                single =
+                                    gestureScope.launch {
+                                        delay(viewConfiguration.doubleTapTimeoutMillis)
+                                        visible = !visible
+                                        gestureEpoch++
+                                    }
+                            }
+                        }
                     }
                 }
             }
-        })
-        if(visible && !locked) Column(Modifier.fillMaxSize().systemBarsPadding().background(Color.Black.copy(alpha=.32f)).padding(horizontal=12.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) {Action(Icons.Outlined.ArrowBack,"Назад",onClick=back);Text(item.title,Modifier.weight(1f),color=Color.White,maxLines=2)
-                Action(Icons.Outlined.Subtitles,"Субтитры"){menu="sub"};Action(Icons.Outlined.Speed,"Скорость"){menu="speed"}}
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center) {
-                Action(Icons.Outlined.Replay10,"Назад на шаг"){seek(player.currentPosition-step*1000L)}
-                Action(if(playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,"Воспроизведение"){if(player.isPlaying)player.pause() else player.play()}
-                Action(Icons.Outlined.Forward10,"Вперёд на шаг"){seek(player.currentPosition+step*1000L)}
-            }
-            Spacer(Modifier.weight(1f))
-            error?.let {TextButton(onClick={player.prepare();player.play()}){Text(it+" · Повторить")}}
-            Slider(value=(scrub ?: position).coerceIn(0,item.duration).toFloat(),onValueChange={scrub=it.toLong()},valueRange=0f..item.duration.coerceAtLeast(1).toFloat(),
-                onValueChangeFinished={scrub?.let {seek(it)};scrub=null})
-            Row(verticalAlignment=Alignment.CenterVertically) {Text(time(scrub ?: position)+" / "+time(item.duration),Modifier.weight(1f),color=Color.White)
-                if(zoom!=1f) Action(Icons.Outlined.ZoomOut,"Сбросить масштаб"){zoom=1f}
-                Action(Icons.Outlined.Lock,"Блокировать"){locked=true}
-                Action(Icons.Outlined.Fullscreen,"Полный экран"){full=!full}}
-        }
-        if(locked && visible) Box(Modifier.align(Alignment.TopEnd).systemBarsPadding()){Action(Icons.Outlined.LockOpen,"Разблокировать"){locked=false}}
-        if(feedback.isNotEmpty()) Text(feedback,Modifier.align(Alignment.TopCenter).padding(top=72.dp),color=Color.White)
-        val target=scrub
-        if(target!=null) {
-            val bucket=target/200
-            val frame by produceState<android.graphics.Bitmap?>(null,bucket) {
-                delay(100)
-                value=withContext(Dispatchers.IO) {
-                    val r=MediaMetadataRetriever()
-                    try {r.setDataSource(file.path);if (android.os.Build.VERSION.SDK_INT < 27) null else r.getScaledFrameAtTime(bucket*200000,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,192,108)}
-                    catch (_:Exception){null} finally {r.release()}
+        )
+        if (visible && !locked)
+            Column(
+                Modifier.fillMaxSize()
+                    .systemBarsPadding()
+                    .background(Color.Black.copy(alpha = .32f))
+                    .padding(horizontal = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Action(
+                        Icons.Outlined.ArrowBack,
+                        activity.getString(R.string.back),
+                        onClick = back,
+                    )
+                    Text(item.title, Modifier.weight(1f), color = Color.White, maxLines = 2)
+                    Action(Icons.Outlined.Subtitles, activity.getString(R.string.subtitles)) {
+                        menu = "sub"
+                    }
+                    Action(Icons.Outlined.Speed, activity.getString(R.string.speed)) {
+                        menu = "speed"
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    Action(Icons.Outlined.Replay10, activity.getString(R.string.seek_back)) {
+                        seek(player.currentPosition - step * 1000L)
+                    }
+                    Action(
+                        if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        activity.getString(R.string.playback),
+                    ) {
+                        if (player.isPlaying) player.pause() else player.play()
+                    }
+                    Action(Icons.Outlined.Forward10, activity.getString(R.string.seek_forward)) {
+                        seek(player.currentPosition + step * 1000L)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                error?.let {
+                    TextButton(
+                        onClick = {
+                            player.prepare()
+                            player.play()
+                        }
+                    ) {
+                        Text(it + activity.getString(R.string.retry_suffix))
+                    }
+                }
+                Slider(
+                    value = (scrub ?: position).coerceIn(0, item.duration).toFloat(),
+                    onValueChange = { scrub = it.toLong() },
+                    valueRange = 0f..item.duration.coerceAtLeast(1).toFloat(),
+                    onValueChangeFinished = {
+                        scrub?.let { seek(it) }
+                        scrub = null
+                    },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        time(scrub ?: position) + " / " + time(item.duration),
+                        Modifier.weight(1f),
+                        color = Color.White,
+                    )
+                    if (zoom != 1f)
+                        Action(Icons.Outlined.ZoomOut, activity.getString(R.string.zoom_reset)) {
+                            zoom = 1f
+                        }
+                    Action(Icons.Outlined.Lock, activity.getString(R.string.lock)) { locked = true }
+                    Action(Icons.Outlined.Fullscreen, activity.getString(R.string.fullscreen)) {
+                        full = !full
+                    }
                 }
             }
-            Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
-                frame?.let {Image(it.asImageBitmap(),null,Modifier.size(128.dp,72.dp))};Text(time(target),color=Color.White)
+        if (locked && visible)
+            Box(Modifier.align(Alignment.TopEnd).systemBarsPadding()) {
+                Action(Icons.Outlined.LockOpen, activity.getString(R.string.unlock)) {
+                    locked = false
+                }
+            }
+        if (feedback.isNotEmpty())
+            Text(
+                feedback,
+                Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+                color = Color.White,
+            )
+        val target = scrub
+        if (target != null) {
+            val bucket = target / 200
+            val frame by
+                produceState<android.graphics.Bitmap?>(null, bucket) {
+                    delay(100)
+                    value =
+                        withContext(Dispatchers.IO) {
+                            val r = MediaMetadataRetriever()
+                            try {
+                                r.setDataSource(file.path)
+                                if (android.os.Build.VERSION.SDK_INT < 27) null
+                                else
+                                    r.getScaledFrameAtTime(
+                                        bucket * 200000,
+                                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                                        192,
+                                        108,
+                                    )
+                            } catch (_: Exception) {
+                                null
+                            } finally {
+                                r.release()
+                            }
+                        }
+                }
+            Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                frame?.let { Image(it.asImageBitmap(), null, Modifier.size(128.dp, 72.dp)) }
+                Text(time(target), color = Color.White)
             }
         }
     }
-    if(menu=="speed") Choices("Скорость",listOf(.25f,.5f,.75f,1f,1.25f,1.5f,2f,2.5f,3f).map {it.toString()+"×"},{menu=""}) {
-        speed=it.removeSuffix("×").toFloat();player.setPlaybackSpeed(speed)
-    }
-    if(menu=="sub") {
-        val groups=player.currentTracks.groups.filter {it.type==C.TRACK_TYPE_TEXT}
-        val tracks=groups.flatMap {g -> (0 until g.length).map {g to it} }
-        val labels=tracks.mapIndexed {i,(g,n)->g.getTrackFormat(n).label ?: g.getTrackFormat(n).language ?: "Дорожка "+(i+1)}
-        Choices("Субтитры",listOf("Отключить","Открыть SRT или VTT")+labels,{menu=""}) {label->
-            when(label) {
-                "Открыть SRT или VTT" -> subtitlePicker.launch(arrayOf("text/*","application/x-subrip","application/octet-stream"))
-                "Отключить" -> player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build()
-                else -> {val (g,n)=tracks[labels.indexOf(label)]
-                    player.trackSelectionParameters=player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
-                        .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup,n)).build()}
+    if (menu == "speed")
+        Choices(
+            activity.getString(R.string.speed),
+            listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f).map { it.toString() + "×" },
+            { menu = "" },
+        ) {
+            speed = it.removeSuffix("×").toFloat()
+            player.setPlaybackSpeed(speed)
+        }
+    if (menu == "sub") {
+        val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+        val tracks = groups.flatMap { g -> (0 until g.length).map { g to it } }
+        val labels =
+            tracks.mapIndexed { i, (g, n) ->
+                g.getTrackFormat(n).label
+                    ?: g.getTrackFormat(n).language
+                    ?: activity.getString(R.string.track) + (i + 1)
+            }
+        Choices(
+            activity.getString(R.string.subtitles),
+            listOf(
+                activity.getString(R.string.disable),
+                activity.getString(R.string.open_subtitles),
+            ) + labels,
+            { menu = "" },
+        ) { label ->
+            when (label) {
+                activity.getString(R.string.open_subtitles) ->
+                    subtitlePicker.launch(
+                        arrayOf("text/*", "application/x-subrip", "application/octet-stream")
+                    )
+                activity.getString(R.string.disable) ->
+                    player.trackSelectionParameters =
+                        player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                            .build()
+                else -> {
+                    val (g, n) = tracks[labels.indexOf(label)]
+                    player.trackSelectionParameters =
+                        player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, n))
+                            .build()
+                }
             }
         }
     }
 }
+
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Choices(title: String, labels: List<String>, close: ()->Unit, choose: (String)->Unit) {
-    ModalBottomSheet(onDismissRequest=close,containerColor=colors.surface) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)) {
-            Heading(title);labels.forEach {s -> TextButton(onClick={close();choose(s)},modifier=Modifier.fillMaxWidth()) {Text(s)}}
+@Composable
+fun Choices(title: String, labels: List<String>, close: () -> Unit, choose: (String) -> Unit) {
+    EclipseSheet(onDismiss = close) {
+        Column(
+            Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            Heading(title)
+            labels.forEach { s ->
+                TextButton(
+                    onClick = {
+                        close()
+                        choose(s)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(s)
+                }
+            }
         }
     }
 }

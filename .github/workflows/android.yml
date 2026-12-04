@@ -27,11 +27,42 @@ jobs:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358"
       - run: ./gradlew --version
       - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: tools/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk com.frame.eclipse.preview evidence/package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: FRAME-preview
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FRAME-instrumentation
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+      - run: ./gradlew :app:lintDebug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: build-reports
+          path: |
+            app/build/reports
+            evidence/package
+  device:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FRAME-preview
+          path: apks
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FRAME-instrumentation
+          path: apks
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "platform-tools"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,16 +72,13 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
+          disk-size: 2048M
+          emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim -partition-size 2048
           disable-animations: false
           script: bash tools/device-check.sh
-      - run: ./gradlew :app:lintDebug
-        if: always()
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: frame-qa
-          path: |
-            app/build/reports
-            app/build/outputs/androidTest-results
-            evidence/
+          path: evidence/
 
