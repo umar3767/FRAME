@@ -47,7 +47,14 @@ class PlaybackLifecycleTest {
                     .buildAsync()
             }
         val controller = future.get(10, TimeUnit.SECONDS)
+        val alreadyOffline =
+            device.executeShellCommand("settings get global airplane_mode_on").trim() == "1"
         try {
+            device.executeShellCommand("cmd connectivity airplane-mode enable")
+            assertEquals(
+                "1",
+                device.executeShellCommand("settings get global airplane_mode_on").trim(),
+            )
             withContext(Dispatchers.Main) {
                 controller.setMediaItem(app.media.playbackItem(track))
                 controller.prepare()
@@ -116,6 +123,8 @@ class PlaybackLifecycleTest {
                 while (withContext(Dispatchers.Main) { controller.isPlaying }) delay(100)
             }
         } finally {
+            if (!alreadyOffline)
+                device.executeShellCommand("cmd connectivity airplane-mode disable")
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
             withContext(Dispatchers.Main) {

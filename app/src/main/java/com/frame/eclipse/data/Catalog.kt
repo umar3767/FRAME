@@ -88,6 +88,11 @@ interface Catalog {
     )
     suspend fun complete(id: String)
 
+    @Query(
+        "UPDATE jobs SET stage='PUBLISHING',problem=NULL WHERE id=:id AND stage NOT IN ('CANCELLED','COMPLETE') AND EXISTS (SELECT 1 FROM publications WHERE jobId=:id)"
+    )
+    suspend fun reclaimPublication(id: String): Int
+
     @Query("SELECT * FROM media ORDER BY created DESC, id") fun media(): Flow<List<Media>>
 
     @Query("SELECT * FROM media WHERE id = :id") suspend fun find(id: String): Media?

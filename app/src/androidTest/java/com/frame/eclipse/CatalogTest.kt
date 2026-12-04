@@ -135,6 +135,32 @@ class CatalogTest {
     }
 
     @Test
+    fun cancelledPublicationIsNeverIndexedOnRecovery() = runBlocking {
+        val app =
+            InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+                as FrameApp
+        app.startup.await()
+        val dao = app.db.catalog()
+        val id = UUID.randomUUID().toString()
+        val data = Media(id, "Отменено", "$id.mp4", "video/mp4", 2000, 4, 180, 1)
+        try {
+            dao.enqueue(listOf(JobRow(id, "media:test", "Отменено", "MP3", null, null, 1)))
+            dao.prepare(Publication(id, data, "result.mp4", null))
+            app.media.file(data).writeBytes(byteArrayOf(1, 2, 3, 4))
+            assertEquals(1, dao.cancel(id))
+            app.media.recover()
+            assertNull(dao.find(id))
+            assertNull(dao.pending(id))
+            assertFalse(app.media.file(data).exists())
+            assertEquals(Stage.CANCELLED, dao.job(id)?.stage)
+        } finally {
+            app.media.file(data).delete()
+            app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
+        }
+        Unit
+    }
+
+    @Test
     fun recoverVerifiedFileAfterRenameAndPreserveSource() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as FrameApp

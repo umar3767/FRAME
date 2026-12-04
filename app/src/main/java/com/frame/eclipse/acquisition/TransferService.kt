@@ -184,6 +184,8 @@ class TransferService : Service() {
             currentCoroutineContext().ensureActive()
         }
         try {
+            // A verified publication may still need a destination write after a restart.
+            if (app.media.resumePublication(id)) return
             if (!local && !online()) {
                 transition(Stage.WAITING_NETWORK)
                 return

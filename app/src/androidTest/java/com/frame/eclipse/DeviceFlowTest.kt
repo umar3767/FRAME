@@ -107,6 +107,7 @@ class DeviceFlowTest {
             capture("format-mp3-fixture")
             val submit = find(By.text("Скачать").clickable(true))
             submit.click()
+            instrumentation.waitForIdleSync()
             assertEquals(listOf(media.title to null), records.toList())
             assertFalse(device.hasObject(By.text("Скачать").clickable(true).enabled(true)))
         } finally {
@@ -171,6 +172,25 @@ class DeviceFlowTest {
                 file.writeText(stats)
                 device.executeShellCommand("cp ${file.path} $dir/${file.name}")
             }
+            // The recording is a separate replay so encoders cannot skew the frame samples.
+            val recording =
+                instrumentation.uiAutomation.executeShellCommand(
+                    "screenrecord --size 384x832 --bit-rate 1500000 --time-limit 8 $dir/navigation.mp4"
+                )
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(recording).use { output ->
+                repeat(2) {
+                    press("Главная")
+                    label("Продолжить просмотр")
+                    press("Загрузки")
+                    label("Активные")
+                    press("Медиатека")
+                    find(By.desc("Поиск"))
+                }
+                output.readBytes()
+            }
+            val fileSize =
+                device.executeShellCommand("stat -c %s $dir/navigation.mp4").trim().toLong()
+            assertTrue("Empty transition recording", fileSize > 1024)
         } finally {
             scenario.close()
         }

@@ -181,12 +181,38 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
             }
         }
 
+    suspend fun resumePublication(id: String): Boolean =
+        withContext(Dispatchers.IO) {
+            publicationLock.withLock {
+                val entry = dao.pending(id) ?: return@withLock false
+                replay(entry)
+                true
+            }
+        }
+
+    private suspend fun replay(entry: Publication) {
+        val id = entry.jobId
+        val owner = dao.job(id)
+        if (owner != null && dao.reclaimPublication(id) == 0) {
+            db.withTransaction {
+                if (dao.job(id)?.stage == Stage.CANCELLED && dao.find(id) == null) {
+                    val unpublished = file(entry.media)
+                    check(!unpublished.exists() || unpublished.delete())
+                    staging(id).deleteRecursively()
+                    dao.indexed(id)
+                }
+            }
+            return
+        }
+        finish(entry)
+    }
+
     suspend fun recover() =
         withContext(Dispatchers.IO) {
             publicationLock.withLock {
                 for (entry in dao.pending()) {
                     try {
-                        finish(entry)
+                        replay(entry)
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         dao.job(entry.jobId)?.let {
