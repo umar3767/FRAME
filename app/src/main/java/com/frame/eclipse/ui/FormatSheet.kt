@@ -65,7 +65,7 @@ fun FormatSheet(
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = contentGutter)
         ) {
             Heading(app.getString(R.string.download))
             when {

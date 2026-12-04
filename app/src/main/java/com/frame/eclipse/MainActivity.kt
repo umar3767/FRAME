@@ -115,11 +115,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         fun inspect(text: String) {
-            if (runCatching { Rules.url(text) }.isFailure) {
+            val normalized = runCatching { Rules.sourceUrl(text) }.getOrNull()
+            if (normalized == null) {
                 notify(getString(R.string.single_https))
                 return
             }
-            review = text.trim()
+            review = normalized
         }
         fun receive(text: String) {
             url = text
@@ -287,6 +288,20 @@ class MainActivity : ComponentActivity() {
         BackHandler(route.isNotEmpty() || tab != 0) { if (route.isNotEmpty()) close() else tab = 0 }
         Eclipse(if (route == "video") true else dark) {
             val view = LocalView.current
+            val publishing = remember { mutableSetOf<String>() }
+            LaunchedEffect(jobs) {
+                val completed =
+                    jobs.lastOrNull { it.id in publishing && it.stage == Stage.COMPLETE }
+                publishing.clear()
+                for (job in jobs) if (job.stage == Stage.PUBLISHING) publishing.add(job.id)
+                if (
+                    completed != null &&
+                        lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
+                ) {
+                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    notify(getString(R.string.completed_media, completed.title))
+                }
+            }
             SideEffect {
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
                 bars.isAppearanceLightStatusBars = !dark && route != "video"

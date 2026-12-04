@@ -127,7 +127,8 @@ class Engine(private val context: Context) {
             )
             .joinToString("\n")
 
-    private suspend fun metadata(url: String): JSONObject {
+    private suspend fun metadata(input: String): JSONObject {
+        val url = Rules.sourceUrl(input)
         require(Rules.url(url).host.lowercase() in Rules.youtubeHosts)
         val args =
             listOf(
@@ -150,8 +151,9 @@ class Engine(private val context: Context) {
         return JSONObject(run("libpython.so", args, 4 * 1024 * 1024, 55000))
     }
 
-    suspend fun inspect(url: String): List<Source> =
+    suspend fun inspect(input: String): List<Source> =
         withContext(Dispatchers.IO) {
+            val url = Rules.sourceUrl(input)
             val uri = Rules.url(url)
             if (uri.host.lowercase() !in Rules.youtubeHosts)
                 return@withContext listOf(http.inspect(url))

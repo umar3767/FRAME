@@ -52,6 +52,11 @@ private val Light =
 val colors
     @Composable get() = MaterialTheme.colorScheme
 val radius = RoundedCornerShape(12.dp)
+val contentGutter: Dp
+    @Composable
+    get() =
+        if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360) 16.dp
+        else 20.dp
 
 object Motion {
     const val pressDown = 80

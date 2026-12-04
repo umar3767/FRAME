@@ -67,7 +67,9 @@ fun PreferencesScreen(
                     .getOrDefault(context.getString(R.string.engine_unavailable))
     }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+        Modifier.fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = contentGutter)
     ) {
         Heading(section.ifEmpty { context.getString(R.string.settings) }) {
             Action(Icons.Outlined.Close, context.getString(R.string.back)) {

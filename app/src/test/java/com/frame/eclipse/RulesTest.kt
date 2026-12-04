@@ -24,6 +24,36 @@ class RulesTest {
     }
 
     @Test
+    fun canonicalMediaSources() {
+        val id = "YE7VzlLtp-4"
+        val expected = "https://www.youtube.com/watch?v=$id"
+        for (input in
+            listOf(
+                "https://youtu.be/$id?t=20",
+                "https://m.youtube.com/shorts/$id",
+                "https://www.youtube.com/embed/$id",
+                "https://music.youtube.com/watch?v=$id&feature=share",
+            )) {
+            assertEquals(expected, Rules.sourceUrl(input))
+        }
+        assertEquals(
+            "https://www.youtube.com/playlist?list=PL123",
+            Rules.sourceUrl("https://m.youtube.com/playlist?list=PL123&feature=share"),
+        )
+        val direct = "https://media.example.org/file.mp4?q=one%2Btwo"
+        assertEquals(direct, Rules.sourceUrl(direct))
+        for (input in
+            listOf(
+                "https://www.youtube.com/@channel",
+                "https://youtu.be/short",
+                "$expected&v=$id",
+                "https://www.youtube.com/playlist?list=a%2Fb",
+            )) {
+            assertTrue(input, runCatching { Rules.sourceUrl(input) }.isFailure)
+        }
+    }
+
+    @Test
     fun addressScope() {
         for (host in
             listOf(

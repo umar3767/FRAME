@@ -135,6 +135,7 @@ fun VideoScreen(
     DisposableEffect(player, lifecycle) {
         fun pause() {
             player.pause()
+            visible = true
             restored = player.currentPosition
             app.savePosition(item.id, restored)
         }
@@ -319,7 +320,17 @@ fun VideoScreen(
                 }
             }
         )
-        if (visible && !locked)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = visible && !locked,
+            enter =
+                androidx.compose.animation.fadeIn(
+                    androidx.compose.animation.core.tween(Motion.controls, easing = easing)
+                ),
+            exit =
+                androidx.compose.animation.fadeOut(
+                    androidx.compose.animation.core.tween(Motion.controls, easing = easing)
+                ),
+        ) {
             Column(
                 Modifier.fillMaxSize()
                     .systemBarsPadding()
@@ -391,18 +402,30 @@ fun VideoScreen(
                     }
                 }
             }
+        }
         if (locked && visible)
             Box(Modifier.align(Alignment.TopEnd).systemBarsPadding()) {
                 Action(Icons.Outlined.LockOpen, activity.getString(R.string.unlock)) {
                     locked = false
                 }
             }
-        if (feedback.isNotEmpty())
-            Text(
-                feedback,
-                Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
-                color = Color.White,
-            )
+        androidx.compose.animation.AnimatedContent(
+            targetState = feedback,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp),
+            transitionSpec = {
+                androidx.compose.animation.ContentTransform(
+                    androidx.compose.animation.fadeIn(
+                        androidx.compose.animation.core.tween(Motion.controls)
+                    ),
+                    androidx.compose.animation.fadeOut(
+                        androidx.compose.animation.core.tween(Motion.controls)
+                    ),
+                )
+            },
+            label = "seek",
+        ) { message ->
+            if (message.isNotEmpty()) Text(message, color = Color.White)
+        }
         val target = scrub
         if (target != null) {
             val bucket = target / 200
@@ -496,7 +519,7 @@ fun Choices(title: String, labels: List<String>, close: () -> Unit, choose: (Str
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = contentGutter)
         ) {
             Heading(title)
             labels.forEach { s ->

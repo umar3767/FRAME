@@ -52,6 +52,39 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun coldAndWarmShareRetainEditableInput() {
+        fun send(value: String) =
+            android.content
+                .Intent(app, MainActivity::class.java)
+                .setAction(android.content.Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, value)
+        val initial = "неверная ссылка"
+        val incoming = "две ссылки через пробел"
+        val scenario = ActivityScenario.launch<MainActivity>(send(initial))
+        try {
+            label("Введите одну полную ссылку HTTPS")
+            assertEquals(initial, find(By.clazz("android.widget.EditText")).text)
+            fun offerReplacement() {
+                scenario.onActivity { it.startActivity(send(incoming)) }
+                label("Заменить текущую ссылку?")
+            }
+            offerReplacement()
+            find(By.text("Отмена")).click()
+            assertEquals(initial, find(By.clazz("android.widget.EditText")).text)
+            offerReplacement()
+            find(By.text("Заменить")).click()
+            label("Введите одну полную ссылку HTTPS")
+            assertEquals(incoming, find(By.clazz("android.widget.EditText")).text)
+            scenario.recreate()
+            assertEquals(incoming, find(By.clazz("android.widget.EditText")).text)
+            assertFalse(device.hasObject(By.text("Заменить текущую ссылку?")))
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun measureTwentyTabTransitions() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         val dir = "/sdcard/Download/frame-qa"
@@ -106,6 +139,15 @@ class DeviceFlowTest {
             find(By.desc("Блокировать")).click()
             find(By.desc("Разблокировать")).click()
             capture("video")
+            device.sleep()
+            SystemClock.sleep(1100)
+            val afterLock = dao.find(video.id)!!.position
+            SystemClock.sleep(1400)
+            assertEquals(afterLock, dao.find(video.id)!!.position)
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            press("Воспроизвести")
+            find(By.desc("Пауза"))
             device.pressHome()
             SystemClock.sleep(1300)
             val stopped = dao.find(video.id)!!.position
@@ -114,7 +156,7 @@ class DeviceFlowTest {
             device.executeShellCommand(
                 "am start -W -n " + app.packageName + "/com.frame.eclipse.MainActivity"
             )
-            device.waitForIdle()
+            find(By.desc("Воспроизвести"))
             device.pressBack()
             press("Медиатека")
             label("Контрольный тон").click()
@@ -151,6 +193,8 @@ class DeviceFlowTest {
             runCatching { capture("failure") }
             throw error
         } finally {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
             device.executeShellCommand("wm size reset")
             device.executeShellCommand("wm density reset")
             device.executeShellCommand("settings put system font_scale 1.0")

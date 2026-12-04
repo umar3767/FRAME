@@ -69,7 +69,7 @@ fun Home(
                 )
             }
         }
-        Column(Modifier.padding(horizontal = 20.dp)) {
+        Column(Modifier.padding(horizontal = contentGutter)) {
             Row(
                 Modifier.fillMaxWidth()
                     .heightIn(min = 54.dp)
@@ -109,15 +109,16 @@ fun Home(
                     resolve()
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             Section(context.getString(R.string.continue_watching), history)
             val last = items.filter { it.played > 0 }.maxByOrNull { it.played }
             if (last == null) Notice(context.getString(R.string.continue_empty))
             else
                 Box(
-                    Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(radius).clickable {
-                        play(last)
-                    }
+                    Modifier.fillMaxWidth()
+                        .aspectRatio(16f / 9)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .clickable { play(last) }
                 ) {
                     Art(last, Modifier.fillMaxSize())
                     Box(
@@ -153,7 +154,7 @@ fun Home(
                         )
                     }
                 }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(24.dp))
             Section(context.getString(R.string.recent), library)
             if (items.isEmpty()) Notice(context.getString(R.string.library_empty))
             items.take(2).forEach { item ->
@@ -219,7 +220,7 @@ fun Library(
                     }
                 }
         }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
         Heading(
             if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
             else if (history) context.getString(R.string.history)
@@ -357,7 +358,7 @@ fun Downloads(
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val visible = jobs.filter { (it.stage == Stage.COMPLETE) == (tab == 1) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
         Heading(context.getString(R.string.downloads))
         Segments(
             listOf(context.getString(R.string.active), context.getString(R.string.finished)),

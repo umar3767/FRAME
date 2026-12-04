@@ -208,4 +208,5 @@
   <string name="play">Воспроизвести</string>
   <string name="pause_playback">Пауза</string>
   <string name="silent_video">В источнике есть видео без звуковой дорожки. Оно сохранится без звука.</string>
+  <string name="completed_media">Готово · %1$s</string>
 </resources>

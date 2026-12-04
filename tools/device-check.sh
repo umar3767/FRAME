@@ -12,18 +12,26 @@ trap collect EXIT
 adb shell getprop ro.build.fingerprint > evidence/fingerprint.txt
 adb shell dumpsys display > evidence/display.txt
 sha256sum apks/*.apk > evidence/installed-sha256.txt
+adb install apks/previous.apk
+adb install apks/app-debug-androidTest.apk
+upgrade_test() {
+  adb shell am instrument -w -e class "com.frame.eclipse.UpgradeTest#$1" "$runner" | tee "evidence/$1.txt"
+  grep -Eq '^OK \(1 test\)' "evidence/$1.txt"
+}
+upgrade_result=0
+upgrade_test preparePreviousInstall || upgrade_result=1
 adb install -r apks/app-debug.apk
-adb install -r apks/app-debug-androidTest.apk
+upgrade_test verifyUpdatedInstall || upgrade_result=1
 adb shell cmd uimode night yes
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$pkg/com.frame.eclipse.MainActivity" | tee evidence/startup.txt
 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg"
 adb exec-out screencap -p > evidence/launch.png
 # Android's instrumentation command may exit zero even on assertion failure.
-adb shell am instrument -w -e notClass com.frame.eclipse.AuthorizedSourceTest "$runner" | tee evidence/device-tests.txt
+adb shell am instrument -w -e notClass com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest "$runner" | tee evidence/device-tests.txt
 mkdir -p evidence/screens
 adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
-result=0
+result=$upgrade_result
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
 grep -Eq '^OK \([1-9][0-9]* tests?\)' evidence/device-tests.txt || result=1
 for method in ownerSuppliedYouTube blenderPublishedFile; do

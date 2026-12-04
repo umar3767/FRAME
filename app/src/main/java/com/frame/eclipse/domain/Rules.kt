@@ -31,6 +31,35 @@ object Rules {
         return uri
     }
 
+    fun sourceUrl(input: String): String {
+        val uri = url(input)
+        val host = uri.host.lowercase()
+        if (host !in youtubeHosts) return uri.toASCIIString()
+        val path = uri.path.trimEnd('/')
+        fun parameter(name: String): String? =
+            uri.rawQuery
+                .orEmpty()
+                .split('&')
+                .filter { it.substringBefore('=') == name }
+                .singleOrNull()
+                ?.substringAfter('=', "")
+        if (host != "youtu.be" && path == "/playlist") {
+            val id = requireNotNull(parameter("list"))
+            require(id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+            return "https://www.youtube.com/playlist?list=$id"
+        }
+        val id =
+            when {
+                host == "youtu.be" -> path.removePrefix("/")
+                path == "/watch" -> parameter("v")
+                path.substringBeforeLast('/') in setOf("/shorts", "/live", "/embed") ->
+                    path.substringAfterLast('/')
+                else -> null
+            }
+        require(id != null && id.matches(Regex("[A-Za-z0-9_-]{11}")))
+        return "https://www.youtube.com/watch?v=$id"
+    }
+
     fun publicAddress(ip: InetAddress): Boolean {
         if (
             ip.isAnyLocalAddress ||
