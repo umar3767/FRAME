@@ -247,6 +247,55 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun homeAndLibraryAtFourWidthsWithLargeText() = runBlocking {
+        val previousSize =
+            device
+                .executeShellCommand("wm size")
+                .lineSequence()
+                .firstOrNull { it.startsWith("Override size: ") }
+                ?.substringAfter(": ")
+                ?.trim() ?: "reset"
+        val previousDensity =
+            device
+                .executeShellCommand("wm density")
+                .lineSequence()
+                .firstOrNull { it.startsWith("Override density: ") }
+                ?.substringAfter(": ")
+                ?.trim() ?: "reset"
+        val previousScale = device.executeShellCommand("settings get system font_scale").trim()
+        val video = importFixture("visual.mp4", "Цвет и движение")
+        app.db.catalog().position(video.id, 2500, System.currentTimeMillis())
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            device.executeShellCommand("wm density 320")
+            device.executeShellCommand("settings put system font_scale 1.3")
+            for (width in listOf(320, 360, 393, 430)) {
+                device.executeShellCommand("wm size ${width * 2}x1600")
+                withTimeout(12000) {
+                    while (
+                        device.displayWidth != width * 2 ||
+                            app.resources.configuration.fontScale != 1.3f
+                    ) delay(100)
+                }
+                label("Продолжить просмотр")
+                capture("home-${width}dp-font130")
+                press("Медиатека")
+                label(video.title)
+                capture("library-${width}dp-font130")
+                press("Главная")
+            }
+        } finally {
+            scenario.close()
+            device.executeShellCommand("wm size $previousSize")
+            device.executeShellCommand("wm density $previousDensity")
+            if (previousScale == "null")
+                device.executeShellCommand("settings delete system font_scale")
+            else device.executeShellCommand("settings put system font_scale $previousScale")
+            app.media.delete(video)
+        }
+    }
+
+    @Test
     fun libraryPlaybackAndScreens() = runBlocking {
         val dao = app.db.catalog()
         val video = importFixture("visual.mp4", "Цвет и движение")
@@ -291,23 +340,12 @@ class DeviceFlowTest {
             press("Настройки")
             capture("settings")
             device.pressBack()
-            for (width in listOf(320, 360, 393, 430)) {
-                // Use a fixed density and set a real window size in physical pixels.
-                device.executeShellCommand("wm density 320")
-                device.executeShellCommand("wm size ${width*2}x1600")
-                device.executeShellCommand("settings put system font_scale 1.3")
-                label("Продолжить просмотр")
-                capture("home-${width}dp-font130")
-            }
         } catch (error: Throwable) {
             runCatching { capture("failure") }
             throw error
         } finally {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
-            device.executeShellCommand("wm size reset")
-            device.executeShellCommand("wm density reset")
-            device.executeShellCommand("settings put system font_scale 1.0")
             scenario.close()
             app.prefs.set(Preferences.theme, "system")
             app.media.delete(video)

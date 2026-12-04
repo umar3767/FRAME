@@ -5,7 +5,10 @@ mkdir -p evidence/upgrade
 archived="$RUNNER_TEMP/frame-previous/app-debug.apk"
 if [[ -f "$RUNNER_TEMP/frame-previous/verified" ]]; then
     printf '%s  %s\n' c5e77fca0e356823f43e40a10efbdeefbbc4cee62762ffbc16f9ca376c0f92c5 "$archived" | sha256sum --check --status
-    debug_store="${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore"
+    # AGP also supports XDG and custom Android user directories. Ask the variant that signed the APK.
+    ./gradlew --quiet :app:signingReport > "$RUNNER_TEMP/frame-signing-report"
+    debug_store=$(awk '/^Variant: / { debug = ($2 == "debug") } debug && /^Store: / { sub(/^Store: /, ""); print; exit }' "$RUNNER_TEMP/frame-signing-report")
+    test -f "$debug_store"
     "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$debug_store" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out evidence/upgrade/previous.apk "$archived"
 else
     worktree=$(mktemp -d)

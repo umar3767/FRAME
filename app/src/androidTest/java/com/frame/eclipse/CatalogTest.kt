@@ -48,6 +48,41 @@ class CatalogTest {
     }
 
     @Test
+    fun retriesAreBoundedAndPreviousAttemptsCannotChangeProgress() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val job = JobRow("retry", "https://example.org/media", "Сеть", "MP3", null, null, 1)
+            dao.enqueue(listOf(job))
+            for (attempt in 1..4) {
+                assertEquals(1, dao.claim(job.id))
+                val claimed = requireNotNull(dao.job(job.id))
+                assertEquals(attempt - 1, claimed.retries)
+                assertFalse(claimed.resumable)
+                assertEquals(0L, claimed.bytes)
+                assertNull(claimed.total)
+                assertEquals(1, dao.stage(job.id, attempt, Stage.DOWNLOADING))
+                assertEquals(0, dao.pause(job.id))
+                dao.progress(job.id, attempt, 50, 100, 5)
+                dao.progress(job.id, attempt, 25, 100, 5)
+                dao.progress(job.id, attempt - 1, 90, 100, 8)
+                assertEquals(50L, requireNotNull(dao.job(job.id)).bytes)
+                dao.canResume(job.id, attempt, true)
+                assertEquals(1, dao.stage(job.id, attempt, Stage.FAILED))
+                assertEquals(if (attempt < 4) 1 else 0, dao.transientRetry(job.id, attempt))
+            }
+            assertEquals(Stage.FAILED, requireNotNull(dao.job(job.id)).stage)
+            assertNull(dao.next())
+            dao.restart(job.id)
+            assertEquals(0, requireNotNull(dao.next()).retries)
+        } finally {
+            db.close()
+        }
+        Unit
+    }
+
+    @Test
     fun migrateV1PreservesFavoritesPositionsAndJobs() = runBlocking {
         val test = InstrumentationRegistry.getInstrumentation()
         val context = test.targetContext

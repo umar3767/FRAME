@@ -119,7 +119,7 @@ interface Catalog {
     @Query("SELECT * FROM jobs WHERE id=:id") suspend fun job(id: String): JobRow?
 
     @Query(
-        "UPDATE jobs SET stage='RESOLVING',attempt=attempt+1,bytes=0,speed=NULL,total=NULL,problem=NULL WHERE id=:id AND stage='QUEUED'"
+        "UPDATE jobs SET stage='RESOLVING',attempt=attempt+1,resumable=0,bytes=0,speed=NULL,total=NULL,problem=NULL WHERE id=:id AND stage='QUEUED'"
     )
     suspend fun claim(id: String): Int
 
