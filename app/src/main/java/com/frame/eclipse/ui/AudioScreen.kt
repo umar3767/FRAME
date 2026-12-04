@@ -87,7 +87,7 @@ fun AudioScreen(
         Label(item.title, 21)
         Label(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), 13, true)
         Spacer(Modifier.height(16.dp))
-        Slider(
+        Timeline(
             drag ?: pos.coerceIn(0, item.duration).toFloat(),
             { drag = it },
             valueRange = 0f..item.duration.coerceAtLeast(1).toFloat(),

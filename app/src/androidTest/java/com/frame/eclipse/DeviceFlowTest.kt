@@ -205,28 +205,12 @@ class DeviceFlowTest {
     }
 
     @Test
-    fun libraryPlaybackAndScreens() = runBlocking {
+    fun videoPausesAndRequiresExplicitResume() = runBlocking {
         val dao = app.db.catalog()
         val video = importFixture("visual.mp4", "Цвет и движение")
-        val audio = importFixture("tone.mp3", "Контрольный тон")
-        dao.position(video.id, 2500, System.currentTimeMillis())
-        if (android.os.Build.VERSION.SDK_INT >= 33)
-            instrumentation.uiAutomation.grantRuntimePermission(
-                app.packageName,
-                Manifest.permission.POST_NOTIFICATIONS,
-            )
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
-            label("Продолжить просмотр")
-            capture("home")
             press("Медиатека")
-            label("Цвет и движение")
-            capture("library")
-            press("Поиск")
-            val search = find(By.clazz("android.widget.EditText"))
-            search.text = "XYZ123"
-            label("Ничего не найдено")
-            press("Поиск")
             label("Цвет и движение").click()
             find(By.desc("Блокировать")).click()
             find(By.desc("Разблокировать")).click()
@@ -251,8 +235,40 @@ class DeviceFlowTest {
                 "am start -W -n " + app.packageName + "/com.frame.eclipse.MainActivity"
             )
             find(By.desc("Воспроизвести"))
-            device.pressBack()
+        } catch (error: Throwable) {
+            runCatching { capture("video-failure") }
+            throw error
+        } finally {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            scenario.close()
+            app.media.delete(video)
+        }
+    }
+
+    @Test
+    fun libraryPlaybackAndScreens() = runBlocking {
+        val dao = app.db.catalog()
+        val video = importFixture("visual.mp4", "Цвет и движение")
+        val audio = importFixture("tone.mp3", "Контрольный тон")
+        dao.position(video.id, 2500, System.currentTimeMillis())
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            instrumentation.uiAutomation.grantRuntimePermission(
+                app.packageName,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            label("Продолжить просмотр")
+            capture("home")
             press("Медиатека")
+            label("Цвет и движение")
+            capture("library")
+            press("Поиск")
+            val search = find(By.clazz("android.widget.EditText"))
+            search.text = "XYZ123"
+            label("Ничего не найдено")
+            press("Поиск")
             label("Контрольный тон").click()
             scrollToAction("Таймер сна")
             label("Выключить").click()

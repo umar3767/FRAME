@@ -377,7 +377,7 @@ fun VideoScreen(
                         Text(it + activity.getString(R.string.retry_suffix))
                     }
                 }
-                Slider(
+                Timeline(
                     value = (scrub ?: position).coerceIn(0, item.duration).toFloat(),
                     onValueChange = { scrub = it.toLong() },
                     valueRange = 0f..item.duration.coerceAtLeast(1).toFloat(),

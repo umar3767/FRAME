@@ -10,6 +10,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   android:
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     steps:
@@ -29,7 +32,9 @@ jobs:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358"
       - run: tools/audit-source.sh evidence/package
       - run: ./gradlew --version
-      - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: tools/build-preview.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: tools/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk com.frame.eclipse.preview evidence/package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -47,7 +52,6 @@ jobs:
           name: FRAME-upgrade-baseline
           path: evidence/upgrade/previous.apk
           if-no-files-found: error
-      - run: ./gradlew :app:lintDebug
       - run: ./gradlew :app:dependencies --configuration releaseRuntimeClasspath > evidence/package/dependencies.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

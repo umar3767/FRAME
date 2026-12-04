@@ -351,18 +351,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     else Notice(getString(R.string.no_audio))
                                 else ->
-                                    AnimatedContent(
-                                        tab,
-                                        transitionSpec = {
-                                            (fadeIn(tween(Motion.tab, easing = easing)) +
-                                                slideInVertically(
-                                                    tween(Motion.tab, easing = easing)
-                                                ) {
-                                                    6
-                                                }) togetherWith fadeOut(tween(180))
-                                        },
-                                        label = "navigation",
-                                    ) { page ->
+                                    EclipseTabTransition(tab) { page ->
                                         holder.SaveableStateProvider(page) {
                                             when (page) {
                                                 0 ->

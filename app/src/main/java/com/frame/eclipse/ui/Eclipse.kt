@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -90,6 +92,63 @@ fun Eclipse(dark: Boolean, content: @Composable () -> Unit) {
                 titleLarge = base.titleLarge.copy(fontFamily = inter),
             ),
         content = content,
+    )
+}
+
+@Composable
+fun EclipseTabTransition(page: Int, content: @Composable (Int) -> Unit) {
+    var lastPage by remember { mutableIntStateOf(page) }
+    val progress = remember(page) { Animatable(if (page == lastPage) 1f else 0f) }
+    LaunchedEffect(page) {
+        lastPage = page
+        if (progress.value < 1f) progress.animateTo(1f, tween(Motion.tab, easing = easing))
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = .55f + .45f * progress.value
+            translationY = 6.dp.toPx() * (1f - progress.value)
+        }
+    ) {
+        content(page)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Timeline(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChangeFinished: () -> Unit,
+) {
+    val name = LocalContext.current.getString(com.frame.eclipse.R.string.playback_position)
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        onValueChangeFinished = onValueChangeFinished,
+        modifier =
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = name },
+        thumb = {
+            Spacer(
+                Modifier.size(10.dp)
+                    .background(colors.primary, androidx.compose.foundation.shape.CircleShape)
+            )
+        },
+        track = {
+            val fraction =
+                ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
+                    .coerceIn(0f, 1f)
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(3.dp)
+                    .clip(radius)
+                    .background(colors.onSurface.copy(alpha = .24f))
+            ) {
+                Spacer(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colors.primary))
+            }
+        },
     )
 }
 

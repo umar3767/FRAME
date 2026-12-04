@@ -212,4 +212,5 @@
   <string name="source_missing">Источник удалён или больше недоступен</string>
   <string name="license_texts">Лицензии компонентов</string>
   <string name="confirm_download">Подтвердить загрузку</string>
+  <string name="playback_position">Позиция воспроизведения</string>
 </resources>
