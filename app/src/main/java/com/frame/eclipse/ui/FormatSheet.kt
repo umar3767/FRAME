@@ -184,6 +184,7 @@ fun FormatSheet(
                         audio = it == 1
                     }
                     if (!audio) {
+                        if (chosen.any { !it.audio }) Notice(app.getString(R.string.silent_video))
                         if (heights.isEmpty()) Notice(app.getString(R.string.no_resolutions))
                         heights.forEach { h ->
                             val sizes = chosen.map { s -> s.choices.first { it.height == h }.bytes }

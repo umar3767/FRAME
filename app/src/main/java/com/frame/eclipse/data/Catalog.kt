@@ -56,6 +56,8 @@ data class JobRow(
     val problem: String? = null,
     @ColumnInfo(defaultValue = "0") val resumable: Boolean = false,
     @ColumnInfo(defaultValue = "0") val retries: Int = 0,
+    val expectedDurationMs: Long? = null,
+    @ColumnInfo(defaultValue = "0") val silentVideo: Boolean = false,
 )
 
 @Entity(tableName = "publications")
@@ -190,8 +192,8 @@ interface Catalog {
 
 @Database(
     entities = [Media::class, JobRow::class, Publication::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

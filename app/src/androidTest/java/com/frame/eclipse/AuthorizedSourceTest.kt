@@ -42,6 +42,7 @@ class AuthorizedSourceTest {
                     if (kind == "MP4") height else null,
                     null,
                     System.currentTimeMillis(),
+                    expectedDurationMs = source.duration,
                 )
             }
         val scenario = androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java)
@@ -63,7 +64,12 @@ class AuthorizedSourceTest {
                     }
                 assertEquals(end.problem, Stage.COMPLETE, end.stage)
                 val media = requireNotNull(dao.find(job.id))
-                app.engine.verify(app.media.file(media), job.kind == "MP3", job.quality)
+                app.engine.verify(
+                    app.media.file(media),
+                    job.kind == "MP3",
+                    job.quality,
+                    source.duration,
+                )
                 android.util.Log.i(
                     "FrameSourceTest",
                     "${job.kind} ${media.height}p ${media.duration}ms ${media.bytes} bytes",

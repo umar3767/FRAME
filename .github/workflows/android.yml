@@ -82,3 +82,24 @@ jobs:
           name: frame-qa
           path: evidence/
 
+  authorized-source:
+    needs: device
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: frame-qa
+          path: evidence
+      - name: Check both authorized source runs independently
+        run: |
+          status=0
+          for source in ownerSuppliedYouTube blenderPublishedFile; do
+            if grep -Eq '^OK \(1 test\)' "evidence/$source.txt"; then
+              echo "$source passed"
+            else
+              echo "::error::$source has no successful device result. Inspect the frame-qa artifact."
+              status=1
+            fi
+          done
+          exit "$status"

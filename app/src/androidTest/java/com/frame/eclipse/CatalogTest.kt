@@ -80,12 +80,51 @@ class CatalogTest {
                 val job = requireNotNull(db.catalog().job("job"))
                 assertEquals(Stage.QUEUED, job.stage)
                 assertFalse(job.resumable)
+                assertFalse(job.silentVideo)
+                assertNull(job.expectedDurationMs)
                 assertEquals(0, job.retries)
             } finally {
                 db.close()
             }
         } finally {
             context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
+    fun importAndExportThroughContentUrisPreserveOriginal() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as FrameApp
+        val id = UUID.randomUUID().toString()
+        val original = Media(id, "Исходный фильм", "$id.mp4", "video/mp4", 2000, 0, 180, 1)
+        val destination = original.copy(fileName = "$id-export.mp4")
+        val input = app.media.file(original)
+        val output = app.media.file(destination)
+        val expected = instrumentation.context.assets.open("owned.mp4").use { it.readBytes() }
+        input.writeBytes(expected)
+        var imported: Media? = null
+        try {
+            val media = app.media.import(app.media.share(original))
+            imported = media
+            assertNotEquals(input, app.media.file(media))
+            assertArrayEquals(expected, app.media.file(media).readBytes())
+            assertEquals(expected.size.toLong(), media.bytes)
+            output.createNewFile()
+            app.media.export(media, app.media.share(destination))
+            assertArrayEquals(expected, output.readBytes())
+            assertTrue(
+                runCatching { app.media.export(media, app.media.share(destination)) }.isFailure
+            )
+            assertArrayEquals(expected, output.readBytes())
+            app.media.delete(media)
+            imported = null
+            assertArrayEquals(expected, input.readBytes())
+            assertArrayEquals(expected, output.readBytes())
+        } finally {
+            imported?.let { app.media.delete(it) }
+            input.delete()
+            output.delete()
         }
         Unit
     }

@@ -123,7 +123,9 @@ fun AudioScreen(
                     Icon(
                         if (controller.isPlaying) Icons.Outlined.Pause
                         else Icons.Outlined.PlayArrow,
-                        context.getString(R.string.playback),
+                        context.getString(
+                            if (controller.isPlaying) R.string.pause_playback else R.string.play
+                        ),
                     )
                 }
                 Action(

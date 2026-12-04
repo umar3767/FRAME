@@ -69,10 +69,7 @@ fun VideoScreen(
             val uri = android.net.Uri.parse(it)
             val mime = activity.contentResolver.getType(uri).orEmpty()
             val type =
-                if (
-                    mime.contains("vtt") ||
-                        android.provider.DocumentsContract.getDocumentId(uri).endsWith(".vtt", true)
-                )
+                if (mime.contains("vtt") || uri.lastPathSegment.orEmpty().endsWith(".vtt", true))
                     MimeTypes.TEXT_VTT
                 else MimeTypes.APPLICATION_SUBRIP
             builder.setSubtitleConfigurations(
@@ -350,7 +347,7 @@ fun VideoScreen(
                     }
                     Action(
                         if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        activity.getString(R.string.playback),
+                        activity.getString(if (playing) R.string.pause_playback else R.string.play),
                     ) {
                         if (player.isPlaying) player.pause() else player.play()
                     }

@@ -237,7 +237,7 @@ class Engine(private val context: Context) {
         )
     }
 
-    suspend fun streams(url: String, height: Int?): List<String> {
+    suspend fun streams(url: String, height: Int?, silentVideo: Boolean = false): List<String> {
         if (Rules.url(url).host.lowercase() !in Rules.youtubeHosts) return listOf(url)
         val data = metadata(url)
         val rows = formats(data)
@@ -247,11 +247,13 @@ class Engine(private val context: Context) {
             return listOf(
                 (audio ?: rows.last { it.optString("acodec") != "none" }).getString("url")
             )
+        val source = parse(url, data)
         val choice =
-            parse(url, data).choices.firstOrNull { it.height == height }
+            source.choices.firstOrNull { it.height == height }
                 ?: error(context.getString(R.string.format_changed))
         val video = rows.first { it.getString("format_id") == choice.format }
-        return if (video.optString("acodec") != "none") listOf(video.getString("url"))
+        return if (video.optString("acodec") != "none" || (silentVideo && !source.audio))
+            listOf(video.getString("url"))
         else
             listOf(
                 video.getString("url"),
@@ -260,28 +262,39 @@ class Engine(private val context: Context) {
             )
     }
 
-    suspend fun convert(inputs: List<File>, output: File, mp3: Boolean) {
+    suspend fun convert(
+        inputs: List<File>,
+        output: File,
+        mp3: Boolean,
+        silentVideo: Boolean = false,
+    ) {
         val args = mutableListOf("-nostdin", "-v", "error", "-y")
         for (file in inputs) args +=
             listOf("-protocol_whitelist", "file,pipe", "-i", file.absolutePath)
         if (mp3)
             args += listOf("-map", "0:a:0", "-vn", "-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3")
-        else
+        else {
+            val tracks = probe(inputs.last()).getJSONArray("streams")
+            val audioTrack =
+                (0 until tracks.length())
+                    .map { tracks.getJSONObject(it) }
+                    .firstOrNull { it.optString("codec_type") == "audio" }
             args +=
                 listOf(
                     "-map",
                     "0:v:0",
                     "-map",
-                    if (inputs.size > 1) "1:a:0" else "0:a:0",
+                    if (inputs.size > 1) "1:a:0" else if (silentVideo) "0:a:0?" else "0:a:0",
                     "-c:v",
                     "copy",
                     "-c:a",
-                    "aac",
+                    if (audioTrack?.optString("codec_name") == "aac") "copy" else "aac",
                     "-movflags",
                     "+faststart",
                     "-f",
                     "mp4",
                 )
+        }
         run("libffmpeg.so", args + output.path, 16384, 4 * 60 * 60 * 1000L)
     }
 
@@ -305,21 +318,36 @@ class Engine(private val context: Context) {
             )
         )
 
-    suspend fun verify(file: File, mp3: Boolean, height: Int?) {
+    suspend fun verify(
+        file: File,
+        mp3: Boolean,
+        height: Int?,
+        expectedDurationMs: Long? = null,
+        silentVideo: Boolean = false,
+    ) {
         val result = probe(file)
         val format = result.getJSONObject("format")
         val tracks =
             result.getJSONArray("streams").let { a ->
                 (0 until a.length()).map { a.getJSONObject(it) }
             }
-        require(format.optDouble("duration", 0.0) > 0 && file.length() > 0)
+        val durationMs = format.optDouble("duration", 0.0) * 1000
+        require(durationMs.isFinite() && durationMs > 0 && file.length() > 0)
+        if (expectedDurationMs != null && expectedDurationMs > 0) {
+            require(
+                kotlin.math.abs(durationMs - expectedDurationMs) <=
+                    maxOf(1000.0, expectedDurationMs * .02)
+            ) {
+                context.getString(R.string.verify_failed)
+            }
+        }
         require(
             if (mp3)
                 format.getString("format_name") == "mp3" &&
                     tracks.any { it.optString("codec_name") == "mp3" }
             else
                 "mp4" in format.getString("format_name").split(',') &&
-                    tracks.any { it.optString("codec_type") == "audio" } &&
+                    (silentVideo || tracks.any { it.optString("codec_type") == "audio" }) &&
                     tracks.any {
                         it.optString("codec_type") == "video" &&
                             (height == null || it.optInt("height") == height)

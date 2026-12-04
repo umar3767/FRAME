@@ -24,7 +24,11 @@ class EngineTest {
             for (audio in listOf(false, true)) {
                 val out = File(dir, if (audio) "out.mp3" else "out.mp4")
                 app.engine.convert(listOf(input), out, audio)
-                app.engine.verify(out, audio, if (audio) null else 180)
+                app.engine.verify(out, audio, if (audio) null else 180, expectedDurationMs = 2000)
+                assertTrue(
+                    runCatching { app.engine.verify(out, audio, null, expectedDurationMs = 8000) }
+                        .isFailure
+                )
                 val probe = app.engine.probe(out)
                 android.util.Log.i("FrameEngineTest", probe.toString())
                 assertEquals(2.0, probe.getJSONObject("format").getDouble("duration"), 0.2)

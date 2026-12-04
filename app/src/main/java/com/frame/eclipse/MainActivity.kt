@@ -55,7 +55,11 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain")
             shared =
                 UUID.randomUUID().toString() to
-                    intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(4097)
+                    runCatching {
+                            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(4097)?.toString()
+                        }
+                        .getOrNull()
+                        .orEmpty()
     }
 
     @Composable
@@ -431,7 +435,9 @@ class MainActivity : ComponentActivity() {
                                     Action(
                                         if (playing) Icons.Outlined.Pause
                                         else Icons.Outlined.PlayArrow,
-                                        getString(R.string.playback),
+                                        getString(
+                                            if (playing) R.string.pause_playback else R.string.play
+                                        ),
                                     ) {
                                         controller?.let {
                                             if (it.isPlaying) it.pause() else it.play()
@@ -508,6 +514,8 @@ class MainActivity : ComponentActivity() {
                                         height,
                                         dest,
                                         System.currentTimeMillis(),
+                                        expectedDurationMs = s.duration,
+                                        silentVideo = height != null && !s.audio,
                                     )
                                 }
                             )
@@ -568,6 +576,7 @@ class MainActivity : ComponentActivity() {
                                                 null,
                                                 prefs[Preferences.destination]?.ifBlank { null },
                                                 System.currentTimeMillis(),
+                                                expectedDurationMs = m.duration,
                                             )
                                         )
                                     )

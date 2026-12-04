@@ -52,6 +52,34 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun measureTwentyTabTransitions() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val dir = "/sdcard/Download/frame-qa"
+        try {
+            press("Медиатека")
+            find(By.desc("Поиск"))
+            device.executeShellCommand("mkdir -p $dir")
+            repeat(10) { index ->
+                device.executeShellCommand("dumpsys gfxinfo ${app.packageName} reset")
+                press("Загрузки")
+                label("Активные")
+                device.waitForIdle()
+                press("Медиатека")
+                find(By.desc("Поиск"))
+                device.waitForIdle()
+                val stats =
+                    device.executeShellCommand("dumpsys gfxinfo ${app.packageName} framestats")
+                assertTrue("Missing HWUI frame samples", stats.contains("FrameCompleted"))
+                val file = File(app.getExternalFilesDir(null), "frames-$index.txt")
+                file.writeText(stats)
+                device.executeShellCommand("cp ${file.path} $dir/${file.name}")
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
     fun libraryPlaybackAndScreens() = runBlocking {
         val dao = app.db.catalog()
         val video = importFixture("visual.mp4", "Цвет и движение")

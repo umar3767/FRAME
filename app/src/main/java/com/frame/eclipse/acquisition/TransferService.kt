@@ -203,7 +203,7 @@ class TransferService : Service() {
                         )
                     )
                 } else {
-                    val urls = app.engine.streams(row.source, row.quality)
+                    val urls = app.engine.streams(row.source, row.quality, row.silentVideo)
                     transition(Stage.DOWNLOADING)
                     var prior = 0L
                     val start = SystemClock.elapsedRealtime()
@@ -283,9 +283,9 @@ class TransferService : Service() {
             val mp3 = row.kind == "MP3"
             val output = File(directory, if (mp3) "result.mp3" else "result.mp4")
             transition(Stage.PROCESSING)
-            app.engine.convert(inputs, output, mp3)
+            app.engine.convert(inputs, output, mp3, row.silentVideo)
             transition(Stage.VERIFYING)
-            app.engine.verify(output, mp3, row.quality)
+            app.engine.verify(output, mp3, row.quality, row.expectedDurationMs, row.silentVideo)
             transition(Stage.PUBLISHING)
             withContext(NonCancellable) {
                 app.media.publish(id, row.title, output, destination = row.destination)
