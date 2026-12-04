@@ -495,7 +495,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                 }
                                 val width = maxWidth / 3
-                                val offset by
+                                val offset =
                                     animateDpAsState(
                                         width * tab + width / 2 - 14.dp,
                                         tween(Motion.tab, easing = easing),
@@ -503,7 +503,9 @@ class MainActivity : ComponentActivity() {
                                     )
                                 Box(
                                     Modifier.align(Alignment.BottomStart)
-                                        .offset(x = offset, y = (-6).dp)
+                                        .offset {
+                                            IntOffset(offset.value.roundToPx(), (-6).dp.roundToPx())
+                                        }
                                         .size(28.dp, 2.dp)
                                         .background(colors.primary)
                                 )

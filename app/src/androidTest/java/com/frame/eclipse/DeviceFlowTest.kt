@@ -47,6 +47,14 @@ class DeviceFlowTest {
 
     private fun press(label: String) = find(By.desc(label)).click()
 
+    private fun scrollToAction(description: String) {
+        if (!device.hasObject(By.desc(description))) {
+            UiScrollable(UiSelector().scrollable(true))
+                .scrollIntoView(UiSelector().description(description))
+        }
+        press(description)
+    }
+
     private fun label(text: String) = find(By.textContains(text))
 
     private fun capture(name: String) {
@@ -105,11 +113,11 @@ class DeviceFlowTest {
             label("размер после обработки")
             assertFalse(device.hasObject(By.text("${height}p")))
             capture("format-mp3-fixture")
-            val submit = find(By.text("Скачать").clickable(true))
+            val submit = find(By.desc("Подтвердить загрузку"))
             submit.click()
             instrumentation.waitForIdleSync()
             assertEquals(listOf(media.title to null), records.toList())
-            assertFalse(device.hasObject(By.text("Скачать").clickable(true).enabled(true)))
+            assertTrue(device.wait(Until.gone(By.desc("Подтвердить загрузку").enabled(true)), 3000))
         } finally {
             scenario.close()
             app.media.delete(media)
@@ -231,7 +239,9 @@ class DeviceFlowTest {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
             press("Воспроизвести")
-            find(By.desc("Пауза"))
+            withTimeout(12000) {
+                while (requireNotNull(dao.find(video.id)).position < afterLock + 1000) delay(120)
+            }
             device.pressHome()
             SystemClock.sleep(1300)
             val stopped = dao.find(video.id)!!.position
@@ -244,10 +254,10 @@ class DeviceFlowTest {
             device.pressBack()
             press("Медиатека")
             label("Контрольный тон").click()
-            press("Таймер сна")
+            scrollToAction("Таймер сна")
             label("Выключить").click()
             capture("audio")
-            press("Свернуть плеер")
+            scrollToAction("Свернуть плеер")
             find(By.desc("Закрыть аудио"))
             capture("mini")
             press("Главная")

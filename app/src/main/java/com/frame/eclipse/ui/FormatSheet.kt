@@ -6,6 +6,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.*
 import com.frame.eclipse.FrameApp
 import com.frame.eclipse.R
@@ -215,7 +217,10 @@ fun FormatSheet(
                         enabled =
                             !submitting &&
                                 (if (audio) chosen.all { it.audio } else quality in heights),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier =
+                            Modifier.fillMaxWidth().semantics {
+                                contentDescription = app.getString(R.string.confirm_download)
+                            },
                         shape = radius,
                     ) {
                         Text(app.getString(R.string.download))

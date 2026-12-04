@@ -54,9 +54,11 @@ val colors
 val radius = RoundedCornerShape(12.dp)
 val contentGutter: Dp
     @Composable
-    get() =
-        if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360) 16.dp
-        else 20.dp
+    get() {
+        val width = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        return if (width > 0 && with(density) { width.toDp() } < 360.dp) 16.dp else 20.dp
+    }
 
 object Motion {
     const val pressDown = 80

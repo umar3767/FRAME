@@ -153,7 +153,7 @@
   <string name="seek_step">Шаг перемотки</string>
   <string name="seek_value">"Шаг перемотки · "</string>
   <string name="select_format">Выбрать формат</string>
-  <string name="selected">Выбрано</string>
+  <string name="media_selected">Выбрано</string>
   <string name="selected_count">"Выбрано · "</string>
   <string name="selected_files">"Выбрано файлов · "</string>
   <string name="selected_formats_failed">Не удалось получить форматы выбранных файлов</string>
@@ -210,4 +210,6 @@
   <string name="silent_video">В источнике есть видео без звуковой дорожки. Оно сохранится без звука.</string>
   <string name="completed_media">Готово · %1$s</string>
   <string name="source_missing">Источник удалён или больше недоступен</string>
+  <string name="license_texts">Лицензии компонентов</string>
+  <string name="confirm_download">Подтвердить загрузку</string>
 </resources>

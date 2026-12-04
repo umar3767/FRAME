@@ -342,7 +342,7 @@ fun Library(
                             if (item.id in selected)
                                 Icon(
                                     Icons.Outlined.CheckCircle,
-                                    context.getString(R.string.selected),
+                                    context.getString(R.string.media_selected),
                                     Modifier.align(Alignment.TopEnd).background(colors.surface),
                                     tint = colors.primary,
                                 )

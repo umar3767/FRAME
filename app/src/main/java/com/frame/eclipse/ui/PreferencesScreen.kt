@@ -39,6 +39,18 @@ fun PreferencesScreen(
     var updateCheck by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val licenseFiles = remember {
+        mapOf(
+            "AndroidX, Kotlin, OkHttp" to "Apache-2.0.txt",
+            "Inter" to "Inter-OFL.txt",
+            "youtubedl-android" to "youtubedl-android-GPL.txt",
+            "CPython" to "CPython.txt",
+            "QuickJS" to "QuickJS.txt",
+            "yt-dlp" to "yt-dlp.txt",
+            "FFmpeg" to "FFmpeg-LGPL-2.1.txt",
+            "LAME" to "LAME-COPYING.txt",
+        )
+    }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null)
@@ -203,10 +215,43 @@ fun PreferencesScreen(
                 Notice("AndroidX, Kotlin, OkHttp · Apache 2.0")
                 Notice("Inter · SIL Open Font License")
                 Notice(context.getString(R.string.engine_licenses))
+                Section(context.getString(R.string.license_texts)) { sheet = "licenses" }
             }
         }
     }
     when (sheet) {
+        "licenses" ->
+            Choices(
+                context.getString(R.string.license_texts),
+                licenseFiles.keys.toList(),
+                { sheet = "" },
+            ) {
+                sheet = it
+            }
+        in licenseFiles.keys -> {
+            val filename = licenseFiles.getValue(sheet)
+            val document by
+                produceState("", filename) {
+                    value =
+                        withContext(Dispatchers.IO) {
+                            context.assets.open("licenses/$filename").bufferedReader().use {
+                                it.readText()
+                            }
+                        }
+                }
+            EclipseSheet(onDismiss = { sheet = "" }) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(contentGutter)
+                ) {
+                    Heading(sheet)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(document, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
         "dest" ->
             Choices(
                 context.getString(R.string.download_folder),
