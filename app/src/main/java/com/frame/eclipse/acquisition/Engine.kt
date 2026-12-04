@@ -65,9 +65,26 @@ class Engine(private val context: Context) {
                 put("TMPDIR", context.cacheDir.path)
             }
             // The command's output can contain signed source URLs. Never put it in diagnostics.
-            builder.redirectError(File("/dev/null"))
+            val extracting = binary == "libpython.so" && "--dump-single-json" in args
+            if (!extracting) builder.redirectError(File("/dev/null"))
             val process = builder.start()
             process.outputStream.close()
+            val diagnostics =
+                if (extracting)
+                    async {
+                        process.errorStream.use { input ->
+                            val tail = StringBuilder()
+                            val block = ByteArray(2048)
+                            while (true) {
+                                val size = input.read(block)
+                                if (size < 0) break
+                                tail.append(String(block, 0, size, Charsets.UTF_8))
+                                if (tail.length > 8192) tail.delete(0, tail.length - 8192)
+                            }
+                            tail.toString().lowercase()
+                        }
+                    }
+                else null
             val output = ByteArrayOutputStream()
             try {
                 withTimeout(timeout) {
@@ -84,6 +101,28 @@ class Engine(private val context: Context) {
                         } else delay(20)
                     }
                     val exit = process.waitFor()
+                    if (exit != 0 && diagnostics != null) {
+                        val reason = diagnostics.await()
+                        val resource =
+                            when {
+                                listOf(
+                                        "sign in",
+                                        "private video",
+                                        "members-only",
+                                        "http error 403",
+                                        "http error 429",
+                                        "not available in your country",
+                                    )
+                                    .any { it in reason } -> R.string.source_restricted
+                                listOf("video unavailable", "has been removed", "http error 404")
+                                    .any { it in reason } -> R.string.source_missing
+                                "timed out" in reason -> R.string.timeout
+                                "format" in reason && "not available" in reason ->
+                                    R.string.no_formats
+                                else -> R.string.formats_failed
+                            }
+                        throw SourceUnavailable(resource, context)
+                    }
                     check(exit == 0) { context.getString(R.string.engine_exit, binary, exit) }
                 }
                 output.toString("UTF-8").trim()

@@ -19,6 +19,7 @@ fun FormatSheet(
     app: FrameApp,
     url: String,
     close: () -> Unit,
+    resolve: suspend (String) -> List<Source> = app.engine::inspect,
     confirm: (List<Source>, Int?) -> Unit,
 ) {
     var sources by remember(url) { mutableStateOf(emptyList<Source>()) }
@@ -45,7 +46,7 @@ fun FormatSheet(
         processing = true
         error = ""
         try {
-            sources = withTimeout(60000) { app.engine.inspect(url) }
+            sources = withTimeout(60000) { resolve(url) }
             playlist =
                 sources.size > 1 ||
                     sources.singleOrNull()?.let {
@@ -55,8 +56,12 @@ fun FormatSheet(
         } catch (e: CancellationException) {
             if (e !is TimeoutCancellationException) throw e
             error = app.getString(R.string.timeout)
-        } catch (_: Exception) {
-            error = app.getString(R.string.formats_failed)
+        } catch (e: Exception) {
+            error =
+                app.getString(
+                    (e as? com.frame.eclipse.acquisition.SourceUnavailable)?.resource
+                        ?: R.string.formats_failed
+                )
         } finally {
             processing = false
         }
@@ -100,11 +105,7 @@ fun FormatSheet(
                                     apply(
                                         sources
                                             .filter { it.url in selected }
-                                            .map {
-                                                withTimeout(60000) {
-                                                    app.engine.inspect(it.url).single()
-                                                }
-                                            }
+                                            .map { withTimeout(60000) { resolve(it.url).single() } }
                                     )
                                 } catch (e: Exception) {
                                     if (
@@ -112,7 +113,11 @@ fun FormatSheet(
                                             e !is TimeoutCancellationException
                                     )
                                         throw e
-                                    error = app.getString(R.string.selected_formats_failed)
+                                    error =
+                                        app.getString(
+                                            (e as? com.frame.eclipse.acquisition.SourceUnavailable)
+                                                ?.resource ?: R.string.selected_formats_failed
+                                        )
                                 } finally {
                                     processing = false
                                 }

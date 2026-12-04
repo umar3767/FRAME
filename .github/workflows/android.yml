@@ -103,10 +103,10 @@ jobs:
         with:
           name: frame-qa
           path: evidence
-      - name: Check both authorized source runs independently
+      - name: Check authorized source runs independently
         run: |
           status=0
-          for source in ownerSuppliedYouTube blenderPublishedFile; do
+          for source in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
             if grep -Eq '^OK \(1 test\)' "evidence/$source.txt"; then
               echo "$source passed"
             else

@@ -9,6 +9,10 @@ import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import okhttp3.*
 
+/** The UI may display only these application-owned messages, never source diagnostics. */
+class SourceUnavailable(val resource: Int, context: android.content.Context) :
+    Exception(context.getString(resource))
+
 data class Choice(val height: Int, val format: String, val bytes: Long?)
 
 data class Source(
@@ -51,9 +55,18 @@ class HttpMedia(private val context: android.content.Context) {
                 if (!resp.isSuccessful) {
                     val code = resp.code
                     resp.close()
-                    if (code in listOf(401, 403, 404, 410, 451))
-                        error(context.getString(R.string.source_restricted))
-                    throw IOException(context.getString(R.string.http_error, code))
+                    when (code) {
+                        401,
+                        403,
+                        429,
+                        451 -> throw SourceUnavailable(R.string.source_restricted, context)
+                        404,
+                        410 -> throw SourceUnavailable(R.string.source_missing, context)
+                        408,
+                        in 500..599 ->
+                            throw IOException(context.getString(R.string.http_error, code))
+                        else -> throw SourceUnavailable(R.string.formats_failed, context)
+                    }
                 }
                 return resp
             }

@@ -3,11 +3,16 @@ package com.frame.eclipse
 import android.Manifest
 import android.graphics.Bitmap
 import android.os.SystemClock
+import androidx.activity.compose.setContent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
+import com.frame.eclipse.acquisition.Choice
+import com.frame.eclipse.acquisition.Source
 import com.frame.eclipse.data.*
+import com.frame.eclipse.ui.Eclipse
+import com.frame.eclipse.ui.FormatSheet
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -20,6 +25,20 @@ class DeviceFlowTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as FrameApp
     private val device = UiDevice.getInstance(instrumentation)
+
+    private var previousIdle = 0L
+
+    @org.junit.Before
+    fun observeTransientControls() {
+        val config = Configurator.getInstance()
+        previousIdle = config.waitForIdleTimeout
+        config.waitForIdleTimeout = 200L
+    }
+
+    @org.junit.After
+    fun restoreUiTimeout() {
+        Configurator.getInstance().waitForIdleTimeout = previousIdle
+    }
 
     private fun find(selector: BySelector): UiObject2 =
         requireNotNull(device.wait(Until.findObject(selector), 12000)) {
@@ -49,6 +68,51 @@ class DeviceFlowTest {
             tmp.outputStream().use { input.copyTo(it) }
         }
         return app.media.publish(id, title, tmp)
+    }
+
+    @Test
+    fun formatSheetUsesActualFixtureTracksAndSubmitsOnce() = runBlocking {
+        val media = importFixture("owned.mp4", "Проверка формата")
+        val records = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int?>>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            val stream = app.engine.probe(app.media.file(media)).getJSONArray("streams")
+            val tracks = (0 until stream.length()).map { stream.getJSONObject(it) }
+            val height = tracks.single { it.getString("codec_type") == "video" }.getInt("height")
+            val source =
+                Source(
+                    "https://fixture.invalid/owned.mp4",
+                    media.title,
+                    media.duration,
+                    listOf(Choice(height, "owned", media.bytes)),
+                    tracks.any { it.getString("codec_type") == "audio" },
+                )
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Eclipse(true) {
+                        FormatSheet(app, source.url, {}, resolve = { listOf(source) }) {
+                            chosen,
+                            selected ->
+                            records.add(chosen.single().title to selected)
+                        }
+                    }
+                }
+            }
+            label(media.title)
+            find(By.text("${height}p"))
+            capture("format-mp4-fixture")
+            find(By.text("Аудио (MP3)")).click()
+            label("размер после обработки")
+            assertFalse(device.hasObject(By.text("${height}p")))
+            capture("format-mp3-fixture")
+            val submit = find(By.text("Скачать").clickable(true))
+            submit.click()
+            assertEquals(listOf(media.title to null), records.toList())
+            assertFalse(device.hasObject(By.text("Скачать").clickable(true).enabled(true)))
+        } finally {
+            scenario.close()
+            app.media.delete(media)
+        }
     }
 
     @Test

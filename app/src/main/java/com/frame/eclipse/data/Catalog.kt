@@ -184,6 +184,11 @@ interface Catalog {
     )
     suspend fun interrupt()
 
+    @Query(
+        "UPDATE jobs SET stage='INTERRUPTED' WHERE id=:id AND attempt=:attempt AND stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"
+    )
+    suspend fun interruptAttempt(id: String, attempt: Int): Int
+
     @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_WIFI'") suspend fun wakeWifi(): Int
 
     @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_NETWORK'")

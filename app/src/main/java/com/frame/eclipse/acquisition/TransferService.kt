@@ -28,6 +28,7 @@ class TransferService : Service() {
     private var runner: Job? = null
     private var current: Job? = null
     private var currentId: String? = null
+    private var currentAttempt = 0
     private var generation = 0
     private var initialized = false
     private var initializedWifi = false
@@ -154,8 +155,8 @@ class TransferService : Service() {
                     }
                     if (dao.claim(row.id) != 1) continue
                     currentId = row.id
-                    current =
-                        launch(Dispatchers.IO) { execute(row.copy(attempt = row.attempt + 1)) }
+                    currentAttempt = row.attempt + 1
+                    current = launch(Dispatchers.IO) { execute(row.copy(attempt = currentAttempt)) }
                     current?.join()
                     currentId = null
                     current = null
@@ -312,11 +313,17 @@ class TransferService : Service() {
                 }
             dao.stage(id, attempt, Stage.FAILED, message)
         } finally {
+            val interrupted = !currentCoroutineContext().isActive
             withContext(NonCancellable + Dispatchers.IO) {
                 val state = dao.job(id)?.stage
                 if (
-                    state !in listOf(Stage.PAUSED, Stage.WAITING_WIFI, Stage.WAITING_NETWORK) &&
-                        dao.pending(id) == null
+                    state !in
+                        listOf(
+                            Stage.PAUSED,
+                            Stage.WAITING_WIFI,
+                            Stage.WAITING_NETWORK,
+                            Stage.INTERRUPTED,
+                        ) && !(interrupted && state == Stage.DOWNLOADING) && dao.pending(id) == null
                 )
                     directory.deleteRecursively()
             }
@@ -324,13 +331,18 @@ class TransferService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        scope.cancel()
         stopSelf()
+        interruptActive()
+    }
+
+    private fun interruptActive() {
+        currentId?.let { app.interruptTransfer(it, currentAttempt) }
+        scope.cancel()
     }
 
     override fun onDestroy() {
         if (initializedWifi) connectivity.unregisterNetworkCallback(wifiCallback)
-        scope.cancel()
+        interruptActive()
         super.onDestroy()
     }
 

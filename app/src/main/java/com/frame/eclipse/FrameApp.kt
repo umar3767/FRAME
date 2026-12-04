@@ -24,6 +24,10 @@ class FrameApp : Application() {
         startup.start()
     }
 
+    fun interruptTransfer(id: String, attempt: Int) {
+        storageScope.launch { db.catalog().interruptAttempt(id, attempt) }
+    }
+
     fun savePosition(id: String, ms: Long) {
         storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
     }

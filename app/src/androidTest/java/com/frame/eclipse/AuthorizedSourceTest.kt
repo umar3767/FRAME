@@ -21,6 +21,8 @@ class AuthorizedSourceTest {
     fun blenderPublishedFile() =
         exercise("https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4")
 
+    @Test fun w3cPublishedTrailer() = exercise("https://media.w3.org/2010/05/bunny/trailer.mp4")
+
     private fun exercise(url: String) = runBlocking {
         val app =
             InstrumentationRegistry.getInstrumentation().targetContext.applicationContext

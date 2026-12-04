@@ -34,7 +34,7 @@ adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
 grep -Eq '^OK \([1-9][0-9]* tests?\)' evidence/device-tests.txt || result=1
-for method in ownerSuppliedYouTube blenderPublishedFile; do
+for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
     adb shell am instrument -w -e class "com.frame.eclipse.AuthorizedSourceTest#$method" "$runner" > "evidence/$method.txt"
 done
 exit "$result"

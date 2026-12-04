@@ -73,7 +73,24 @@ class PlaybackLifecycleTest {
             assertTrue("elapsed audio: " + (end - start), end - start in 294000L..310000L)
             assertTrue(requireNotNull(app.db.catalog().find(id)).position > 290000)
             android.util.Log.i("FrameLifecycle", "locked audio advanced ${end-start} ms")
-            device.executeShellCommand("input keyevent KEYCODE_MEDIA_PAUSE")
+            val sessionManager =
+                app.getSystemService(android.media.session.MediaSessionManager::class.java)
+            instrumentation.uiAutomation.adoptShellPermissionIdentity(
+                Manifest.permission.MEDIA_CONTENT_CONTROL
+            )
+            try {
+                val systemController =
+                    sessionManager.getActiveSessions(null).single {
+                        it.packageName == app.packageName
+                    }
+                assertEquals(
+                    android.media.session.PlaybackState.STATE_PLAYING,
+                    systemController.playbackState?.state,
+                )
+                systemController.transportControls.pause()
+            } finally {
+                instrumentation.uiAutomation.dropShellPermissionIdentity()
+            }
             withTimeout(5000) {
                 while (withContext(Dispatchers.Main) { controller.isPlaying }) delay(100)
             }
