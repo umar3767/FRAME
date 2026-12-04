@@ -13,7 +13,7 @@ data class Media(
     val video get() = mime.startsWith("video/")
 }
 
-enum class Stage { QUEUED, RESOLVING, DOWNLOADING, PROCESSING, VERIFYING, PUBLISHING, COMPLETE, PAUSED, INTERRUPTED, WAITING_WIFI, FAILED, CANCELLED }
+enum class Stage { QUEUED, RESOLVING, DOWNLOADING, PROCESSING, VERIFYING, PUBLISHING, COMPLETE, PAUSED, INTERRUPTED, WAITING_NETWORK, WAITING_WIFI, FAILED, CANCELLED }
 
 @Entity(tableName = "jobs")
 data class JobRow(
@@ -53,8 +53,20 @@ interface Catalog {
     @Query("SELECT * FROM jobs WHERE id=:id") suspend fun job(id: String): JobRow?
     @Query("UPDATE jobs SET stage='RESOLVING',attempt=attempt+1,bytes=0,speed=NULL,total=NULL,problem=NULL WHERE id=:id AND stage='QUEUED'")
     suspend fun claim(id: String): Int
-    @Query("UPDATE jobs SET stage=:stage, problem=:problem WHERE id=:id AND attempt=:attempt AND stage NOT IN ('CANCELLED','COMPLETE','INTERRUPTED','PAUSED')")
-    suspend fun stage(id: String, attempt: Int, stage: Stage, problem: String? = null): Int
+    @Query("UPDATE jobs SET stage=:stage, problem=:problem WHERE id=:id AND attempt=:attempt AND stage IN (:previous)")
+    suspend fun advance(id: String, attempt: Int, previous: List<Stage>, stage: Stage, problem: String?): Int
+
+    suspend fun stage(id: String, attempt: Int, stage: Stage, problem: String? = null): Int {
+        val allowed = when (stage) {
+            Stage.DOWNLOADING -> listOf(Stage.RESOLVING)
+            Stage.PROCESSING, Stage.WAITING_WIFI, Stage.WAITING_NETWORK -> listOf(Stage.RESOLVING, Stage.DOWNLOADING)
+            Stage.VERIFYING -> listOf(Stage.PROCESSING)
+            Stage.PUBLISHING -> listOf(Stage.VERIFYING)
+            Stage.FAILED -> listOf(Stage.RESOLVING, Stage.DOWNLOADING, Stage.PROCESSING, Stage.VERIFYING, Stage.PUBLISHING)
+            else -> return 0
+        }
+        return advance(id, attempt, allowed, stage, problem)
+    }
     @Query("UPDATE jobs SET bytes=:bytes,total=:total,speed=:speed WHERE id=:id AND attempt=:attempt AND stage='DOWNLOADING' AND bytes<=:bytes")
     suspend fun progress(id: String, attempt: Int, bytes: Long, total: Long?, speed: Long?)
     @Query("UPDATE jobs SET resumable=:supported WHERE id=:id AND attempt=:attempt AND stage='DOWNLOADING'")
@@ -65,11 +77,12 @@ interface Catalog {
     suspend fun transientRetry(id: String,attempt: Int): Int
     @Query("UPDATE jobs SET stage='CANCELLED' WHERE id=:id AND stage NOT IN ('PUBLISHING','COMPLETE','CANCELLED')")
     suspend fun cancel(id: String): Int
-    @Query("UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0 WHERE id=:id AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_WIFI','CANCELLED')")
+    @Query("UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0 WHERE id=:id AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','CANCELLED')")
     suspend fun restart(id: String)
     @Query("UPDATE jobs SET stage='INTERRUPTED' WHERE stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')")
     suspend fun interrupt()
-    @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_WIFI'") suspend fun wakeWifi()
+    @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_WIFI'") suspend fun wakeWifi(): Int
+    @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_NETWORK'") suspend fun wakeNetwork(): Int
 }
 
 @Database(entities = [Media::class, JobRow::class, Publication::class], version = 2, autoMigrations = [AutoMigration(from = 1, to = 2)], exportSchema = true)

@@ -45,7 +45,8 @@ import java.io.File
             "" -> listOf("Загрузки","Плеер","Внешний вид","Память","Обновления","О приложении").forEach {s->Section(s){section=s}}
             "Загрузки" -> {
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                    Label("Только Wi-Fi");Switch(state[Preferences.wifi] ?: false,{scope.launch {app.prefs.set(Preferences.wifi,it)}})
+                    Label("Только Wi-Fi");Switch(state[Preferences.wifi] ?: false,{scope.launch {app.prefs.set(Preferences.wifi,it)
+                        if (!it && app.db.catalog().wakeWifi()>0) com.frame.eclipse.acquisition.TransferService.start(context)}})
                 }
                 Section("Папка загрузки"){sheet="dest"}
                 Notice(if(state[Preferences.destination].isNullOrEmpty()) "В памяти приложения" else "Копировать в выбранную папку")

@@ -21,6 +21,10 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
     private val publicationLock = Mutex()
     private val dao = db.catalog()
     fun file(item: Media) = File(root, item.fileName)
+    fun playbackItem(item: Media): androidx.media3.common.MediaItem =
+        androidx.media3.common.MediaItem.Builder().setMediaId(item.id).setUri(Uri.fromFile(file(item)))
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(item.title).build()).build()
+
     fun share(item: Media): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file(item))
     fun staging(id: String) = File(stage, UUID.fromString(id).toString()).apply { mkdirs() }
     suspend fun stream(input: InputStream, file: File, expected: Long?, append: Boolean = false, report: suspend (Long) -> Unit = {}) {
@@ -59,11 +63,15 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         try {
             requireNotNull(resolver.openInputStream(uri)).use { stream(it, temp, bytes) }
             publish(id, title, temp)
-        } finally { temp.parentFile?.deleteRecursively() }
+        } finally {
+            withContext(NonCancellable) { if (dao.pending(id) == null) temp.parentFile?.deleteRecursively() }
+        }
     }
     suspend fun publish(id: String, title: String, temp: File, source: String? = null, destination: String? = null): Media = withContext(Dispatchers.IO) {
-        dao.find(id)?.let { return@withContext it }
-        dao.pending(id)?.let { return@withContext publicationLock.withLock { finish(it) } }
+        publicationLock.withLock {
+            dao.find(id)?.let { return@withContext it }
+            dao.pending(id)?.let { return@withContext finish(it) }
+        }
         val reader = MediaMetadataRetriever()
         val info = try {
             reader.setDataSource(temp.path)
@@ -79,6 +87,8 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         } finally { reader.release() }
         val entry = Publication(id, info, temp.name, destination)
         publicationLock.withLock {
+            dao.find(id)?.let { return@withContext it }
+            dao.pending(id)?.let { return@withContext finish(it) }
             dao.prepare(entry)
             finish(entry)
         }
@@ -127,8 +137,13 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         dao.remove(item.id)
     }
     suspend fun export(item: Media, uri: Uri) = withContext(Dispatchers.IO) {
-        val dest = requireNotNull(context.contentResolver.openOutputStream(uri, "wt"))
-        try { dest.use { out -> file(item).inputStream().use { it.copyTo(out) } } }
-        catch (e: Exception) { runCatching { context.contentResolver.delete(uri, null, null) }; throw e }
+        val original = file(item)
+        check(original.isFile && original.length() == item.bytes) { "Файл недоступен" }
+        val resolver = context.contentResolver
+        val empty = resolver.openInputStream(uri)?.use { it.read() < 0 } ?: false
+        require(empty) { "Выберите новый файл для экспорта" }
+        requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
+            original.inputStream().use { check(it.copyTo(out) == item.bytes) }
+        }
     }
 }

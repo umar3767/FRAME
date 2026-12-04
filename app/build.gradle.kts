@@ -37,6 +37,7 @@ val buildEngine by tasks.registering(Exec::class) {
     commandLine("bash", rootProject.file("tools/build-engine.sh"), ndk.get(), generatedEngine.get().asFile)
 }
 android.sourceSets["main"].jniLibs.srcDir(generatedEngine)
+android.sourceSets["androidTest"].assets.srcDir("schemas")
 tasks.named("preBuild").configure { dependsOn(buildEngine) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

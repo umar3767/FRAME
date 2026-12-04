@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 
 data class Choice(val height: Int, val format: String, val bytes: Long?)
 data class Source(val url: String, val title: String, val duration: Long?, val choices: List<Choice>,
-                  val audio: Boolean, val thumbnail: String? = null)
+                  val audio: Boolean, val thumbnail: String? = null, val preview: ByteArray? = null)
 
 class HttpMedia {
     private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -48,22 +48,49 @@ class HttpMedia {
         }
         val deadline = android.os.SystemClock.elapsedRealtime() + 45_000
         val source = object : MediaDataSource() {
-            var budget = 8L * 1024 * 1024
+            private var remaining = 8L * 1024 * 1024
+            private var blockStart = -1L
+            private var block = ByteArray(0)
             override fun getSize() = initial
-            override fun close() {}
-            override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            override fun close() { block = ByteArray(0) }
+            @Synchronized override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
                 if (initial >= 0 && position >= initial) return -1
                 if (size == 0) return 0
-                if (budget <= 0 || android.os.SystemClock.elapsedRealtime() > deadline) throw IOException("Не удалось прочитать метаданные")
-                val count = minOf(size, 128 * 1024, budget.toInt())
-                return open(url, "bytes=$position-${position + count - 1}").use {
-                    if (position != 0L && (it.code != 206 || it.header("Content-Range")?.startsWith("bytes $position-") != true))
-                        throw IOException("Сервер не поддерживает чтение метаданных по диапазону")
-                    val stream = requireNotNull(it.body).byteStream()
-                    val n = stream.read(buffer, offset, count)
-                    budget -= maxOf(1,n)
-                    n
+                if (position < blockStart || position >= blockStart + block.size || blockStart < 0) {
+                    check(remaining > 0 && android.os.SystemClock.elapsedRealtime() < deadline) { "Превышен лимит чтения метаданных" }
+                    val count = minOf(256 * 1024L, remaining, if (initial >= 0) initial-position else Long.MAX_VALUE).toInt()
+                    open(url, "bytes=$position-${position+count-1}").use { response ->
+                        val stream = requireNotNull(response.body).byteStream()
+                        if (response.code == 206) {
+                            require(response.header("Content-Range")?.startsWith("bytes $position-") == true)
+                        } else {
+                            // Some public file servers ignore Range. Bound forward scanning and all reads.
+                            check(position + count <= remaining) { "Сервер не поддерживает чтение по диапазону" }
+                            var skipped = 0L
+                            while (skipped < position) {
+                                val n = stream.skip(position-skipped)
+                                if (n <= 0) return -1
+                                skipped += n
+                            }
+                            remaining -= skipped
+                        }
+                        val data = ByteArray(count)
+                        var read = 0
+                        while (read < count) {
+                            val n=stream.read(data,read,count-read)
+                            if(n < 0) break
+                            read += n
+                        }
+                        blockStart=position
+                        block=if(read==count) data else data.copyOf(read)
+                        remaining -= maxOf(1,read)
+                    }
                 }
+                val start=(position-blockStart).toInt()
+                val copied=minOf(size,block.size-start)
+                if(copied <= 0) return -1
+                block.copyInto(buffer,offset,start,start+copied)
+                return copied
             }
         }
         val reader = MediaMetadataRetriever()
@@ -75,7 +102,18 @@ class HttpMedia {
             require(height != null || audio) { "Нет доступных форматов" }
             val title = value(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: Rules.url(url).path.substringAfterLast('/').ifBlank { "FRAME" }
             val choices = if (height != null && height in 144..2160) listOf(Choice(height, "direct", initial.takeIf { it > 0 })) else emptyList()
-            return Source(url, Rules.title(title), value(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(), choices, audio)
+            val preview = if (height != null && android.os.Build.VERSION.SDK_INT >= 27) runCatching {
+                val width = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()?.coerceAtLeast(1) ?: 320
+                reader.getScaledFrameAtTime(0,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,240,(240L*height/width).toInt().coerceIn(1,480))?.let { bitmap ->
+                    try {
+                        java.io.ByteArrayOutputStream().use { output ->
+                            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,78,output)
+                            output.toByteArray()
+                        }
+                    } finally { bitmap.recycle() }
+                }
+            }.getOrNull() else null
+            return Source(url, Rules.title(title), value(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull(), choices, audio, preview=preview)
         } finally { reader.release(); source.close() }
     }
 }

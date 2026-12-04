@@ -32,7 +32,11 @@ class TransferService : Service() {
     private val connectivity get() = getSystemService(ConnectivityManager::class.java)
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) scope.launch { dao.wakeWifi(); drain() }
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) scope.launch {
+                val networkJobs = dao.wakeNetwork()
+                val wifiJobs = if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) dao.wakeWifi() else 0
+                if (networkJobs + wifiJobs > 0) drain()
+            }
         }
     }
     companion object {
@@ -73,21 +77,21 @@ class TransferService : Service() {
         runner = scope.launch {
             if (!initialized) {
                 initialized = true
-                app.media.recover()
-                dao.interrupt()
+                app.startup.await()
                 if (!initializedWifi) {
                     initializedWifi = true
                     connectivity.registerDefaultNetworkCallback(wifiCallback)
                 }
-                if (wifi()) dao.wakeWifi()
+                if (online()) dao.wakeNetwork()
+                if (wifi() || app.prefs.values.first()[Preferences.wifi] != true) dao.wakeWifi()
             }
             while (isActive) {
                 val lastStart = generation
                 val row = dao.next()
                 if (row == null) {
                     if (lastStart != generation) continue
-                    if (dao.jobs().first().none { it.stage == Stage.WAITING_WIFI }) stopSelfResult(lastStart)
-                    else getSystemService(NotificationManager::class.java).notify(41, notification("Ожидание Wi-Fi"))
+                    if (dao.jobs().first().none { it.stage in setOf(Stage.WAITING_WIFI, Stage.WAITING_NETWORK) }) stopSelfResult(lastStart)
+                    else getSystemService(NotificationManager::class.java).notify(41, notification("Ожидание подключения"))
                     break
                 }
                 if (dao.claim(row.id) != 1) continue
@@ -99,6 +103,7 @@ class TransferService : Service() {
             }
         }
     }
+    private fun online() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     private fun wifi() = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     private suspend fun execute(row: JobRow) {
         val id = row.id
@@ -110,6 +115,10 @@ class TransferService : Service() {
             currentCoroutineContext().ensureActive()
         }
         try {
+            if (!local && !online()) {
+                transition(Stage.WAITING_NETWORK)
+                return
+            }
             if (!local && app.prefs.values.first()[Preferences.wifi] == true && !wifi()) {
                 transition(Stage.WAITING_WIFI)
                 return
@@ -172,6 +181,7 @@ class TransferService : Service() {
             if (e is TimeoutCancellationException) dao.stage(id,attempt,Stage.FAILED,"Превышено время ожидания")
             else throw e
         } catch (e: IOException) {
+            if (!local && !online() && dao.stage(id,attempt,Stage.WAITING_NETWORK) == 1) return
             if (!local && row.retries < 3) {
                 dao.stage(id,attempt,Stage.FAILED,"Соединение прервано")
                 delay(listOf(2000L,5000L,15000L)[row.retries]+Random.nextLong(300))
@@ -186,7 +196,7 @@ class TransferService : Service() {
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
                 val state = dao.job(id)?.stage
-                if (state !in listOf(Stage.PAUSED,Stage.WAITING_WIFI) && dao.pending(id)==null) directory.deleteRecursively()
+                if (state !in listOf(Stage.PAUSED,Stage.WAITING_WIFI,Stage.WAITING_NETWORK) && dao.pending(id)==null) directory.deleteRecursively()
             }
         }
     }

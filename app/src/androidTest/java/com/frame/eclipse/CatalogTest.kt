@@ -22,10 +22,45 @@ class CatalogTest {
             val job=JobRow("job","https://example.org/a","Тест","MP4",180,null,1)
             dao.enqueue(listOf(job))
             assertEquals(1,(1..8).map {async(Dispatchers.IO){dao.claim(job.id)}}.awaitAll().sum())
+            assertEquals(0,dao.stage(job.id,1,Stage.VERIFYING))
+            assertEquals(1,dao.stage(job.id,1,Stage.DOWNLOADING))
+            dao.canResume(job.id,1,true)
+            assertEquals(1,dao.pause(job.id))
+            assertEquals(0,dao.stage(job.id,1,Stage.PROCESSING))
+            dao.restart(job.id)
+            assertEquals(1,dao.claim(job.id))
+            assertEquals(0,dao.stage(job.id,1,Stage.DOWNLOADING))
             assertEquals(1,dao.cancel(job.id))
             assertEquals(0,dao.stage(job.id,1,Stage.COMPLETE))
             assertEquals(Stage.CANCELLED,dao.job(job.id)?.stage)
         } finally {db.close()}
+    }
+    @Test fun migrateV1PreservesFavoritesPositionsAndJobs() = runBlocking {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val context = test.targetContext
+        val name = "migration-" + UUID.randomUUID() + ".db"
+        val json = test.context.assets.open("com.frame.eclipse.data.FrameDb/1.json").bufferedReader().use { it.readText() }
+        val schema = org.json.JSONObject(json).getJSONObject("database")
+        val tables = schema.getJSONArray("entities")
+        try {
+            context.openOrCreateDatabase(name,0,null).use { old ->
+                for (i in 0 until tables.length()) {
+                    val entry=tables.getJSONObject(i)
+                    old.execSQL(entry.getString("createSql").replace("\${TABLE_NAME}",entry.getString("tableName")))
+                }
+                old.execSQL("INSERT INTO media VALUES ('track','Название','track.mp3','audio/mpeg',10000,2048,0,1,5000,2,1,NULL,NULL)")
+                old.execSQL("INSERT INTO jobs VALUES ('job','https://example.org/file','Тест','MP3',NULL,NULL,1,'QUEUED',0,0,NULL,NULL,NULL)")
+                old.version = 1
+            }
+            val db = Room.databaseBuilder(context,FrameDb::class.java,name).build()
+            try {
+                val track = requireNotNull(db.catalog().find("track"))
+                assertTrue(track.favorite);assertEquals(5000L,track.position);assertEquals("Название",track.title)
+                val job = requireNotNull(db.catalog().job("job"))
+                assertEquals(Stage.QUEUED,job.stage);assertFalse(job.resumable);assertEquals(0,job.retries)
+            } finally { db.close() }
+        } finally { context.deleteDatabase(name) }
+        Unit
     }
     @Test fun recoverVerifiedFileAfterRenameAndPreserveSource() = runBlocking {
         val instrumentation=InstrumentationRegistry.getInstrumentation()

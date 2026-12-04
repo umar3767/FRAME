@@ -98,8 +98,7 @@ class MainActivity : ComponentActivity() {
             if(item.video){c.pause();c.clearMediaItems();audioId=null;explicitVideo=true;videoId=item.id;route="video";return}
             if(c.currentMediaItem?.mediaId!=item.id) {
                 val audio=list.filter {!it.video && app.media.file(it).isFile}.ifEmpty {listOf(item)}
-                val playlist=audio.map {m->MediaItem.Builder().setMediaId(m.id).setUri(Uri.fromFile(app.media.file(m))).setMediaMetadata(
-                    MediaMetadata.Builder().setTitle(m.title).build()).build()}
+                val playlist=audio.map(app.media::playbackItem)
                 c.setMediaItems(playlist,audio.indexOfFirst {it.id==item.id}.coerceAtLeast(0),Rules.resume(item.position,item.duration))
                 c.prepare()
             }

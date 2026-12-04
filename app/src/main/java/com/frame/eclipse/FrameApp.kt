@@ -1,6 +1,6 @@
 package com.frame.eclipse
 
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import android.app.Application
 import androidx.room.Room
 import com.frame.eclipse.data.*
@@ -8,7 +8,13 @@ import com.frame.eclipse.acquisition.*
 
 class FrameApp : Application() {
     private val storageScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1))
-    override fun onCreate() { super.onCreate(); storageScope.launch { media.recover() } }
+    val startup by lazy {
+        storageScope.async {
+            media.recover()
+            db.catalog().interrupt()
+        }
+    }
+    override fun onCreate() { super.onCreate(); startup.start() }
     fun savePosition(id: String, ms: Long) {
         storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
     }

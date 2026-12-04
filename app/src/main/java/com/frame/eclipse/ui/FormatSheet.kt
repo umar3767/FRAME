@@ -58,6 +58,7 @@ import kotlinx.coroutines.*
                 chosen.isNotEmpty()->{
                     val first=chosen.first()
                     val image by produceState<android.graphics.Bitmap?>(null,first.thumbnail) {
+                        first.preview?.let { data -> value=withContext(Dispatchers.IO) { BitmapFactory.decodeByteArray(data,0,data.size) } }
                         first.thumbnail?.let {link->value=withContext(Dispatchers.IO){runCatching {
                             app.engine.http.open(link).use {response->
                                 val source=requireNotNull(response.body).source()

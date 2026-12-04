@@ -13,6 +13,8 @@ import com.frame.eclipse.data.Preferences
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import com.frame.eclipse.domain.Rules
 
 @androidx.annotation.OptIn(UnstableApi::class)
 class AudioService : MediaSessionService() {
@@ -20,12 +22,13 @@ class AudioService : MediaSessionService() {
     private lateinit var session: MediaSession
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as FrameApp
+    private var queueGeneration = 0L
     private var sleepJob: Job? = null
     private var sleepAt = 0L
     private var equalizer: Equalizer? = null
     companion object { const val SLEEP = "frame.sleep"; const val EQ = "frame.eq" }
     private fun remember(id: String?, position: Long) {
-        if (id != null) scope.launch { app.db.catalog().position(id, position.coerceAtLeast(0), System.currentTimeMillis()) }
+        if (id != null) app.savePosition(id, position.coerceAtLeast(0))
     }
     override fun onCreate() {
         super.onCreate()
@@ -42,11 +45,36 @@ class AudioService : MediaSessionService() {
                 remember(newPosition.mediaItem?.mediaId,newPosition.positionMs)
             }
             override fun onAudioSessionIdChanged(audioSessionId: Int) { equalizer?.release(); equalizer = null }
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                val ids = (0 until player.mediaItemCount).joinToString(",") { player.getMediaItemAt(it).mediaId }
-                scope.launch { app.prefs.set(Preferences.audioQueue, ids) }
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (!events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_REPEAT_MODE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) return
+                queueGeneration++
+                val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                val current = player.currentMediaItem?.mediaId
+                val repeat = player.repeatMode
+                val shuffle = player.shuffleModeEnabled
+                val speed = player.playbackParameters.speed
+                scope.launch { app.prefs.saveQueue(ids,current,repeat,shuffle,speed) }
             }
         })
+        scope.launch {
+            val generation = queueGeneration
+            val saved = app.prefs.values.first()
+            val ids = saved[Preferences.audioQueue].orEmpty().split(',').filter(String::isNotEmpty)
+            val media = withContext(Dispatchers.IO) {
+                ids.mapNotNull { app.db.catalog().find(it) }.filter { !it.video && app.media.file(it).isFile }
+            }
+            if (queueGeneration == generation && player.mediaItemCount == 0 && media.isNotEmpty()) {
+                val index = media.indexOfFirst { it.id == saved[Preferences.currentAudio] }.coerceAtLeast(0)
+                val current = media[index]
+                player.setMediaItems(media.map { app.media.playbackItem(it) },index,Rules.resume(current.position,current.duration))
+                player.repeatMode = (saved[Preferences.repeatMode] ?: Player.REPEAT_MODE_OFF).coerceIn(0,2)
+                player.shuffleModeEnabled = saved[Preferences.shuffleEnabled] ?: false
+                player.setPlaybackSpeed((saved[Preferences.audioSpeed] ?: 1f).coerceIn(.25f,3f))
+                player.prepare()
+            }
+        }
         session = MediaSession.Builder(this,player).setCallback(object : MediaSession.Callback {
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
                 val internal = controller.packageName == packageName && controller.uid == android.os.Process.myUid()
