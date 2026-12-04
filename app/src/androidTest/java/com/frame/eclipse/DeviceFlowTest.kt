@@ -1,0 +1,89 @@
+package com.frame.eclipse
+
+import android.Manifest
+import android.content.Intent
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.*
+import com.frame.eclipse.data.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+@RunWith(AndroidJUnit4::class)
+class DeviceFlowTest {
+    private val instrumentation=InstrumentationRegistry.getInstrumentation()
+    private val app=instrumentation.targetContext.applicationContext as FrameApp
+    private val device=UiDevice.getInstance(instrumentation)
+    private fun find(selector: BySelector): UiObject2 =
+        requireNotNull(device.wait(Until.findObject(selector),12000)) { "Control unavailable: $selector" }
+    private fun press(label: String) = find(By.desc(label)).click()
+    private fun label(text: String) = find(By.textContains(text))
+    private fun capture(name: String) {
+        device.waitForIdle()
+        val dir=File(app.getExternalFilesDir(null),"qa").apply {mkdirs()}
+        val shot=instrumentation.uiAutomation.takeScreenshot()
+        File(dir,"$name.png").outputStream().use { check(shot.compress(Bitmap.CompressFormat.PNG,100,it)) };shot.recycle()
+        device.executeShellCommand("mkdir -p /sdcard/Download/frame-qa")
+        device.executeShellCommand("cp ${dir.path}/$name.png /sdcard/Download/frame-qa/$name.png")
+    }
+    private suspend fun importFixture(asset: String,title: String): Media {
+        val id=UUID.randomUUID().toString()
+        val tmp=File(app.media.staging(id),"source")
+        instrumentation.context.assets.open(asset).use {input->tmp.outputStream().use {input.copyTo(it)}}
+        return app.media.publish(id,title,tmp)
+    }
+    @Test fun libraryPlaybackAndScreens() = runBlocking {
+        val dao=app.db.catalog()
+        val video=importFixture("visual.mp4","Цвет и движение")
+        val audio=importFixture("tone.mp3","Контрольный тон")
+        dao.position(video.id,2500,System.currentTimeMillis())
+        if(android.os.Build.VERSION.SDK_INT>=33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName,Manifest.permission.POST_NOTIFICATIONS)
+        val scenario=ActivityScenario.launch(MainActivity::class.java)
+        try {
+            label("Продолжить просмотр");capture("home")
+            press("Медиатека");label("Цвет и движение");capture("library")
+            press("Поиск");val search=find(By.clazz("android.widget.EditText"))
+            search.text="XYZ123";label("Ничего не найдено");press("Поиск")
+            label("Цвет и движение").click()
+            find(By.desc("Блокировать")).click();find(By.desc("Разблокировать")).click();capture("video")
+            device.pressHome();SystemClock.sleep(1300)
+            val stopped=dao.find(video.id)!!.position;SystemClock.sleep(1500)
+            assertEquals(stopped,dao.find(video.id)!!.position)
+            device.executeShellCommand("am start -W -n "+app.packageName+"/com.frame.eclipse.MainActivity")
+            device.waitForIdle();device.pressBack();press("Медиатека")
+            label("Контрольный тон").click()
+            press("Таймер сна");label("Выключить").click()
+            capture("audio")
+            press("Свернуть плеер");find(By.desc("Закрыть аудио"));capture("mini")
+            press("Главная");press("Настройки");label("Внешний вид").click();label("Светлая").click()
+            device.pressBack();device.pressBack();label("Продолжить просмотр");capture("home-light")
+            press("Загрузки");label("Активные");capture("downloads")
+            press("Главная");press("Настройки");capture("settings")
+            device.pressBack()
+            for (width in listOf(320,360,393,430)) {
+                // Use a fixed density and set a real window size in physical pixels.
+                device.executeShellCommand("wm density 320")
+                device.executeShellCommand("wm size ${width*2}x1600")
+                device.executeShellCommand("settings put system font_scale 1.3")
+                label("Продолжить просмотр");capture("home-${width}dp-font130")
+            }
+        } catch (error: Throwable) {
+            runCatching { capture("failure") }
+            throw error
+        } finally {
+            device.executeShellCommand("wm size reset");device.executeShellCommand("wm density reset")
+            device.executeShellCommand("settings put system font_scale 1.0")
+            scenario.close();app.prefs.set(Preferences.theme,"system")
+            app.media.delete(video);app.media.delete(audio)
+        }
+    }
+}

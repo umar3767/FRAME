@@ -18,7 +18,7 @@ class Engine(private val context: Context) {
     private suspend fun run(binary: String, args: List<String>, limit: Int, timeout: Long): String = withContext(Dispatchers.IO) {
         if (binary == "libpython.so") initialize()
         val command = listOf(File(bin, binary).absolutePath) + args
-        val builder = ProcessBuilder(command)
+        val builder = ProcessBuilder(command).directory(context.cacheDir)
         val python = File(root, "packages/python/usr")
         builder.environment().apply {
             put("LD_LIBRARY_PATH", python.path + "/lib")
@@ -44,7 +44,8 @@ class Engine(private val context: Context) {
                         if (n > 0) output.write(bytes, 0, n)
                     } else delay(20)
                 }
-                check(process.waitFor() == 0) { "Источник или формат недоступен" }
+                val exit = process.waitFor()
+                check(exit == 0) { "Источник или формат недоступен ($binary, код $exit)" }
             }
             output.toString("UTF-8").trim()
         } finally {
@@ -56,7 +57,10 @@ class Engine(private val context: Context) {
     suspend fun versions(): String = listOf(
         run("libpython.so", listOf("--version"), 2048, 10000),
         run("libpython.so", listOf(script(), "--version"), 2048, 15000),
-        run("libqjs.so", listOf("--help"), 16384, 10000).lineSequence().firstOrNull().orEmpty(),
+        run("libqjs.so", listOf("--dump", "-e", "print(6 * 7)"), 16384, 10000).let { report ->
+            check(report.lineSequence().any { it.trim() == "42" }) { "QuickJS не выполнил проверку" }
+            report.lineSequence().firstOrNull { it.contains("QuickJS memory usage") } ?: "QuickJS · 6 × 7 = 42"
+        },
         run("libffmpeg.so", listOf("-version"), 16384, 10000),
         run("libffprobe.so", listOf("-version"), 16384, 10000)
     ).joinToString("\n")
