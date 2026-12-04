@@ -1,0 +1,9 @@
+{
+  "transitions": 20,
+  "sampled_frames": 196,
+  "p50_ms": 16.78,
+  "p95_ms": 50.12,
+  "p95_frame_overrun_ms": -6.48,
+  "missed_frame_deadline": 6,
+  "frozen_over_700ms": 0
+}

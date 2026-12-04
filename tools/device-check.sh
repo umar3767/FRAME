@@ -22,6 +22,8 @@ upgrade_result=0
 upgrade_test preparePreviousInstall || upgrade_result=1
 adb install -r apks/app-debug.apk
 upgrade_test verifyUpdatedInstall || upgrade_result=1
+adb shell wm density 320
+adb shell wm size 786x1704
 adb shell cmd uimode night yes
 adb shell wm dismiss-keyguard
 adb shell am start -W -n "$pkg/com.frame.eclipse.MainActivity" | tee evidence/startup.txt

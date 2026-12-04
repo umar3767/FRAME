@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -110,7 +111,7 @@ fun Home(
                 }
             }
             Spacer(Modifier.height(24.dp))
-            Section(context.getString(R.string.continue_watching), history)
+            Section(context.getString(R.string.continue_watching), click = history)
             val last = items.filter { it.played > 0 }.maxByOrNull { it.played }
             if (last == null) Notice(context.getString(R.string.continue_empty))
             else
@@ -137,11 +138,20 @@ fun Home(
                     )
                     Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
                         Text(last.title, color = Color.White, maxLines = 2)
-                        Text(
-                            time(last.position) + " / " + time(last.duration),
-                            color = Color.LightGray,
-                            fontSize = 12.sp,
-                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val format =
+                                if (last.video && last.height > 0) "${last.height}p"
+                                else last.fileName.substringAfterLast('.').uppercase()
+                            Text(
+                                format + " · " + bytes(last.bytes),
+                                color = Color.LightGray,
+                                fontSize = 12.sp,
+                            )
+                            Text(time(last.duration), color = Color.LightGray, fontSize = 12.sp)
+                        }
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(
                             progress = {
@@ -155,7 +165,7 @@ fun Home(
                     }
                 }
             Spacer(Modifier.height(24.dp))
-            Section(context.getString(R.string.recent), library)
+            Section(context.getString(R.string.recent), click = library)
             if (items.isEmpty()) Notice(context.getString(R.string.library_empty))
             items.take(2).forEach { item ->
                 MediaRow(item, { play(item) }) {
@@ -169,13 +179,21 @@ fun Home(
 }
 
 @Composable
-fun Section(title: String, click: () -> Unit) {
+fun Section(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    click: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = click),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f), fontSize = 19.sp)
-        Icon(Icons.Outlined.ChevronRight, title, tint = colors.onSurfaceVariant)
+        if (icon != null) {
+            Icon(icon, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Text(title, Modifier.weight(1f), fontSize = if (icon == null) 19.sp else 16.sp)
+        Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
     }
 }
 
@@ -350,6 +368,7 @@ fun Library(
 @Composable
 fun Downloads(
     jobs: List<JobRow>,
+    media: List<Media>,
     open: (String) -> Unit,
     cancel: (String) -> Unit,
     pause: (String) -> Unit,
@@ -357,6 +376,7 @@ fun Downloads(
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val byId = remember(media) { media.associateBy { it.id } }
     val visible = jobs.filter { (it.stage == Stage.COMPLETE) == (tab == 1) }
     Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
         Heading(context.getString(R.string.downloads))
@@ -375,6 +395,37 @@ fun Downloads(
             items(visible, key = { it.id }) { job ->
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        val local = byId[job.id] ?: byId[job.source.removePrefix("media:")]
+                        val coverSize = Modifier.size(56.dp, 42.dp)
+                        if (local != null) Art(local, coverSize)
+                        else {
+                            val app = context.applicationContext as com.frame.eclipse.FrameApp
+                            val cover by
+                                produceState<android.graphics.Bitmap?>(null, job.source) {
+                                    value = app.covers.source(job.source)
+                                }
+                            Box(
+                                coverSize.clip(radius).background(colors.surfaceVariant),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val bitmap = cover
+                                if (bitmap != null)
+                                    Image(
+                                        bitmap.asImageBitmap(),
+                                        null,
+                                        Modifier.fillMaxSize(),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    )
+                                else
+                                    Icon(
+                                        if (job.kind == "MP3") Icons.Outlined.MusicNote
+                                        else Icons.Outlined.Movie,
+                                        null,
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Label(job.title)
                             Label(job.problem ?: stageText(context, job.stage), 13, true)

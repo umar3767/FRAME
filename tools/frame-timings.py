@@ -21,16 +21,18 @@ def summarize(directory):
                 end = int(row["FrameCompleted"])
                 deadline = int(row["FrameDeadline"])
                 if 0 < start < end < 2**63 - 1 and start < deadline:
-                    samples[(start, end)] = ((end - start) / 1e6, end > deadline)
+                    samples[(start, end)] = ((end - start) / 1e6, (end - deadline) / 1e6)
         if len(samples) == count_before:
             raise ValueError(f"Missing valid frames for transition pair {index + 1}")
     durations = sorted(duration for duration, _ in samples.values())
+    overruns = sorted(overrun for _, overrun in samples.values())
     return {
         "transitions": 20,
         "sampled_frames": len(durations),
         "p50_ms": round(durations[math.ceil(.50 * len(durations)) - 1], 2),
         "p95_ms": round(durations[math.ceil(.95 * len(durations)) - 1], 2),
-        "missed_frame_deadline": sum(missed for _, missed in samples.values()),
+        "p95_frame_overrun_ms": round(overruns[math.ceil(.95 * len(overruns)) - 1], 2),
+        "missed_frame_deadline": sum(overrun > 0 for overrun in overruns),
         "frozen_over_700ms": sum(ms > 700 for ms in durations),
     }
 

@@ -1,6 +1,5 @@
 package com.frame.eclipse.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -130,32 +129,24 @@ fun FormatSheet(
                 chosen.isNotEmpty() -> {
                     val first = chosen.first()
                     val image by
-                        produceState<android.graphics.Bitmap?>(null, first.thumbnail) {
-                            first.preview?.let { data ->
-                                value =
-                                    withContext(Dispatchers.IO) {
-                                        BitmapFactory.decodeByteArray(data, 0, data.size)
-                                    }
-                            }
-                            first.thumbnail?.let { link ->
-                                value =
-                                    withContext(Dispatchers.IO) {
-                                        runCatching {
+                        produceState<android.graphics.Bitmap?>(null, first.url) {
+                            value =
+                                app.covers.source(first.url) {
+                                    first.preview
+                                        ?: first.thumbnail?.let { link ->
+                                            try {
                                                 app.engine.http.open(link).use { response ->
-                                                    val source =
+                                                    val data =
                                                         requireNotNull(response.body).source()
-                                                    require(!source.request(2L * 1024 * 1024 + 1))
-                                                    val data = source.readByteArray()
-                                                    BitmapFactory.decodeByteArray(
-                                                        data,
-                                                        0,
-                                                        data.size,
-                                                    )
+                                                    if (data.request(2L * 1024 * 1024 + 1)) null
+                                                    else data.readByteArray()
                                                 }
+                                            } catch (e: Exception) {
+                                                if (e is CancellationException) throw e
+                                                null
                                             }
-                                            .getOrNull()
-                                    }
-                            }
+                                        }
+                                }
                         }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

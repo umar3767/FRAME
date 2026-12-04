@@ -55,41 +55,53 @@ class CoverStore(context: Context) {
                 )
             }
             val data = reader.embeddedPicture ?: return null
-            val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(data, 0, data.size, size)
-            val options =
-                BitmapFactory.Options().apply {
-                    inSampleSize =
-                        Integer.highestOneBit(
-                            (maxOf(size.outWidth, size.outHeight) / 480).coerceAtLeast(1)
-                        )
-                }
-            return BitmapFactory.decodeByteArray(data, 0, data.size, options)
+            return decode(data)
         } finally {
             reader.release()
         }
     }
 
-    suspend fun get(item: Media, file: File): Bitmap? =
+    private fun decode(data: ByteArray): Bitmap? {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, size)
+        if (size.outWidth <= 0 || size.outHeight <= 0) return null
+        val options =
+            BitmapFactory.Options().apply {
+                inSampleSize =
+                    Integer.highestOneBit(
+                        (maxOf(size.outWidth, size.outHeight) / 480).coerceAtLeast(1)
+                    )
+            }
+        return BitmapFactory.decodeByteArray(data, 0, data.size, options)
+    }
+
+    suspend fun get(item: Media, file: File): Bitmap? = image(item.id) { read(item, file) }
+
+    suspend fun source(url: String, bytes: () -> ByteArray? = { null }): Bitmap? {
+        val key = "source-" + java.util.UUID.nameUUIDFromBytes(url.toByteArray(Charsets.UTF_8))
+        return image(key) { bytes()?.let(::decode) }
+    }
+
+    private suspend fun image(key: String, load: () -> Bitmap?): Bitmap? =
         withContext(Dispatchers.IO) {
-            memory.get(item.id)?.let {
+            memory.get(key)?.let {
                 return@withContext it
             }
-            val image = File(directory, item.id + ".jpg")
+            val image = File(directory, key + ".jpg")
             val saved = if (image.isFile) BitmapFactory.decodeFile(image.path) else null
             if (saved != null) {
                 image.setLastModified(System.currentTimeMillis())
-                memory.put(item.id, saved)
+                memory.put(key, saved)
                 return@withContext saved
             }
             val cover =
                 try {
-                    read(item, file)
+                    load()
                 } catch (_: RuntimeException) {
                     null
                 } ?: return@withContext null
             synchronized(lock) {
-                memory.put(item.id, cover)
+                memory.put(key, cover)
                 if (directory.isDirectory || directory.mkdirs()) {
                     runCatching {
                         val temp = File.createTempFile("cover-", ".part", directory)

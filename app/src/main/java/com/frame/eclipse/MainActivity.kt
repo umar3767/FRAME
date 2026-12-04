@@ -397,6 +397,7 @@ class MainActivity : ComponentActivity() {
                                                 else ->
                                                     Downloads(
                                                         jobs,
+                                                        items,
                                                         { id ->
                                                             items
                                                                 .find { it.id == id }

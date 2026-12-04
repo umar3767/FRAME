@@ -26,7 +26,7 @@
 | V10 | Pinch zoom and reset. | [VideoScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/VideoScreen.kt) | Q06/Q07 · DeviceFlowTest | Открыт |
 | V11 | Available embedded/sidecar subtitles. | [VideoScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/VideoScreen.kt) | Q06/Q07 · DeviceFlowTest | Открыт |
 | V12 | Screen-off/background video pause, no automatic resume. | [VideoScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/VideoScreen.kt) | Q06/Q07 · DeviceFlowTest | Открыт |
-| A01 | Audio continues with screen locked. | [AudioService.kt](../../app/src/main/java/com/frame/eclipse/playback/AudioService.kt) | Q07 · PlaybackLifecycleTest / DeviceFlowTest | Открыт |
+| A01 | Audio continues with screen locked. | [AudioService.kt](../../app/src/main/java/com/frame/eclipse/playback/AudioService.kt) | Q07 · PlaybackLifecycleTest / DeviceFlowTest | 301443 мс при погашенном экране, Android 15. Ожидается телефон. |
 | A02 | Audio continues in background. | [AudioService.kt](../../app/src/main/java/com/frame/eclipse/playback/AudioService.kt) | Q07 · PlaybackLifecycleTest / DeviceFlowTest | Открыт |
 | A03 | Media notification and lock screen controls. | [AudioService.kt](../../app/src/main/java/com/frame/eclipse/playback/AudioService.kt) | Q07 · PlaybackLifecycleTest / DeviceFlowTest | Открыт |
 | A04 | Bluetooth/headset playback controls. | [AudioService.kt](../../app/src/main/java/com/frame/eclipse/playback/AudioService.kt) | Q07 · PlaybackLifecycleTest / DeviceFlowTest | Открыт |
@@ -46,7 +46,7 @@
 | L07 | Rename/delete with appropriate confirmation. | [MediaRepository.kt](../../app/src/main/java/com/frame/eclipse/data/MediaRepository.kt) | Q03/Q05 · DeviceFlowTest / CatalogTest | Открыт |
 | L08 | Import local files. | [MediaRepository.kt](../../app/src/main/java/com/frame/eclipse/data/MediaRepository.kt) | Q03/Q05 · DeviceFlowTest / CatalogTest | Открыт |
 | L09 | Export/share local files. | [MainActivity.kt](../../app/src/main/java/com/frame/eclipse/MainActivity.kt) | Q03/Q05 · DeviceFlowTest / CatalogTest | Открыт |
-| L10 | Real local MP4→MP3 conversion. | [Engine.kt](../../app/src/main/java/com/frame/eclipse/acquisition/Engine.kt) | Q03 · EngineTest | Открыт |
+| L10 | Real local MP4→MP3 conversion. | [Engine.kt](../../app/src/main/java/com/frame/eclipse/acquisition/Engine.kt) | Q03 · EngineTest | Android 15, собственный MP4→MP3 и ffprobe прошли. Сквозная проверка очереди запущена. |
 | S01 | Offline playback. | [MainActivity.kt](../../app/src/main/java/com/frame/eclipse/MainActivity.kt) | Q01/Q08/Q10 | Открыт |
 | S02 | No registration/ads. | [MainActivity.kt](../../app/src/main/java/com/frame/eclipse/MainActivity.kt) | Q01/Q08/Q10 | Открыт |
 | S03 | Dark ECLIPSE/light adaptation. | [Eclipse.kt](../../app/src/main/java/com/frame/eclipse/ui/Eclipse.kt) | Q01/Q08/Q10 | Открыт |
@@ -55,5 +55,5 @@
 | S06 | Configurable seek step and hold speed. | [PreferencesScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/PreferencesScreen.kt) | Q01/Q08/Q10 | Открыт |
 | S07 | Wi-Fi-only toggle. | [PreferencesScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/PreferencesScreen.kt) | Q01/Q08/Q10 | Открыт |
 | S08 | Check downloader/app updates. | [PreferencesScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/PreferencesScreen.kt) | Q01/Q08/Q10 | Открыт |
-| S09 | In-place APK update without losing media. | [Catalog.kt](../../app/src/main/java/com/frame/eclipse/data/Catalog.kt) | Q08 · CatalogTest / проверка обновления APK | Открыт |
+| S09 | In-place APK update without losing media. | [Catalog.kt](../../app/src/main/java/com/frame/eclipse/data/Catalog.kt) | Q08 · CatalogTest / проверка обновления APK | Установленное preview 2→3 прошло. Постоянная релизная подпись ожидается. |
 | X01 | Audio queue and mini-player | [AudioScreen.kt](../../app/src/main/java/com/frame/eclipse/ui/AudioScreen.kt) | Q07 · DeviceFlowTest | Открыт |

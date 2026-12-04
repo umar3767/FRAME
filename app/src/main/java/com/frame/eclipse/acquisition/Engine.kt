@@ -239,68 +239,60 @@ class Engine(private val context: Context) {
             listOf(parse(url, metadata(url)))
         }
 
-    private fun formats(data: JSONObject): List<JSONObject> {
+    private fun formats(data: JSONObject): List<StreamFormat> {
         val rows = data.getJSONArray("formats")
-        return (0 until rows.length())
-            .mapNotNull { rows.optJSONObject(it) }
-            .filter {
-                !it.optBoolean("has_drm", false) &&
-                    it.optString("protocol") == "https" &&
-                    it.has("url")
-            }
+        return (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val link = row.optString("url")
+            if (
+                row.optBoolean("has_drm") ||
+                    row.optString("protocol") != "https" ||
+                    !link.startsWith("https://")
+            )
+                return@mapNotNull null
+            StreamFormat(
+                row.getString("format_id"),
+                link,
+                row.optString("ext"),
+                row.optInt("height"),
+                row.optString("vcodec", "none"),
+                row.optString("acodec", "none"),
+                row.optDouble("tbr", 0.0),
+                row.optLong("filesize", row.optLong("filesize_approx", -1)).takeIf { it > 0 },
+            )
+        }
     }
 
     private fun parse(url: String, data: JSONObject): Source {
-        val formats = formats(data)
-        val audio = formats.any { it.optString("acodec", "none") != "none" }
-        val choices =
-            formats
-                .filter { it.optInt("height") in 144..2160 && it.optString("ext") == "mp4" }
-                .groupBy { it.getInt("height") }
-                .map { (height, rows) ->
-                    val row = rows.lastOrNull { it.optString("acodec") != "none" } ?: rows.last()
-                    Choice(
-                        height,
-                        row.getString("format_id"),
-                        row.optLong("filesize", -1).takeIf {
-                            it > 0 && row.optString("acodec") != "none"
-                        },
-                    )
-                }
-                .sortedByDescending { it.height }
+        val rows = formats(data)
         return Source(
             url,
             Rules.title(data.getString("title")),
-            data.optLong("duration", -1).takeIf { it > 0 }?.times(1000),
-            choices,
-            audio,
+            data
+                .optDouble("duration", -1.0)
+                .takeIf { it.isFinite() && it > 0 }
+                ?.let { (it * 1000).toLong() },
+            StreamFormat.choices(rows),
+            rows.any { it.hasAudio },
             data.optString("thumbnail").takeIf { it.startsWith("https://") },
         )
     }
 
     suspend fun streams(url: String, height: Int?, silentVideo: Boolean = false): List<String> {
         if (Rules.url(url).host.lowercase() !in Rules.youtubeHosts) return listOf(url)
-        val data = metadata(url)
-        val rows = formats(data)
-        val audio =
-            rows.lastOrNull { it.optString("vcodec") == "none" && it.optString("acodec") != "none" }
+        val rows = formats(metadata(url))
+        val audio = StreamFormat.audio(rows, preferAac = height != null)
         if (height == null)
-            return listOf(
-                (audio ?: rows.last { it.optString("acodec") != "none" }).getString("url")
-            )
-        val source = parse(url, data)
+            return listOf(requireNotNull(audio) { context.getString(R.string.no_audio_track) }.url)
         val choice =
-            source.choices.firstOrNull { it.height == height }
-                ?: error(context.getString(R.string.format_changed))
-        val video = rows.first { it.getString("format_id") == choice.format }
-        return if (video.optString("acodec") != "none" || (silentVideo && !source.audio))
-            listOf(video.getString("url"))
-        else
-            listOf(
-                video.getString("url"),
-                requireNotNull(audio) { context.getString(R.string.no_audio_track) }
-                    .getString("url"),
-            )
+            StreamFormat.choices(rows).firstOrNull { it.height == height }
+                ?: throw SourceUnavailable(R.string.format_changed, context)
+        val video = rows.first { it.id == choice.format }
+        if (video.hasAudio || (silentVideo && audio == null)) return listOf(video.url)
+        return listOf(
+            video.url,
+            requireNotNull(audio) { context.getString(R.string.no_audio_track) }.url,
+        )
     }
 
     suspend fun convert(

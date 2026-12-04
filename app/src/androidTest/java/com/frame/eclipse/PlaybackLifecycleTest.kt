@@ -88,6 +88,27 @@ class PlaybackLifecycleTest {
                     systemController.playbackState?.state,
                 )
                 systemController.transportControls.pause()
+                withTimeout(5000) {
+                    while (withContext(Dispatchers.Main) { controller.isPlaying }) delay(100)
+                }
+                fun dispatchKey(code: Int) {
+                    for (action in
+                        listOf(
+                            android.view.KeyEvent.ACTION_DOWN,
+                            android.view.KeyEvent.ACTION_UP,
+                        )) {
+                        assertTrue(
+                            systemController.dispatchMediaButtonEvent(
+                                android.view.KeyEvent(action, code)
+                            )
+                        )
+                    }
+                }
+                dispatchKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                withTimeout(5000) {
+                    while (!withContext(Dispatchers.Main) { controller.isPlaying }) delay(100)
+                }
+                dispatchKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
             } finally {
                 instrumentation.uiAutomation.dropShellPermissionIdentity()
             }

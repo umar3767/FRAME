@@ -179,33 +179,34 @@ fun Arc(modifier: Modifier = Modifier) {
     Canvas(modifier.clipToBounds()) {
         val r = size.width * .77f
         val center = Offset(size.width * .56f, r + size.height * .18f)
+        // Feather the lit rim into the background, concentrating light on the upper left.
+        val outer = r + 19.dp.toPx()
+        val rim = r / outer
         drawCircle(
             Brush.radialGradient(
                 0f to bg,
-                .976f to bg,
-                .993f to tint.copy(alpha = .16f),
-                .998f to tint.copy(alpha = .85f),
-                1f to tint.copy(alpha = .18f),
-                center = center,
-                radius = r,
-            ),
-            r,
-            center,
-        )
-        drawCircle(
-            Brush.radialGradient(
-                0f to Color.Transparent,
-                .948f to Color.Transparent,
-                .951f to tint.copy(alpha = .17f),
-                .97f to tint.copy(alpha = .065f),
+                (rim - .02f) to bg,
+                (rim - .006f) to tint.copy(alpha = .08f),
+                (rim - .0025f) to tint.copy(alpha = .42f),
+                rim to tint,
+                (rim + (1f - rim) * .12f) to tint.copy(alpha = .46f),
+                (rim + (1f - rim) * .45f) to tint.copy(alpha = .13f),
                 1f to Color.Transparent,
                 center = center,
-                radius = r * 1.052f,
+                radius = outer,
             ),
-            r * 1.052f,
+            outer,
             center,
         )
-        drawRect(Brush.horizontalGradient(listOf(bg.copy(alpha = .24f), Color.Transparent, bg)))
+        drawRect(
+            Brush.horizontalGradient(
+                0f to bg.copy(alpha = .60f),
+                .25f to Color.Transparent,
+                .46f to bg.copy(alpha = .07f),
+                .76f to bg.copy(alpha = .76f),
+                1f to bg,
+            )
+        )
     }
 }
 

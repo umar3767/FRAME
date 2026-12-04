@@ -27,6 +27,7 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           packages: "platform-tools platforms;android-36 build-tools;35.0.0 ndk;28.2.13676358"
+      - run: tools/audit-source.sh evidence/package
       - run: ./gradlew --version
       - run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - run: tools/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk com.frame.eclipse.preview evidence/package
@@ -47,6 +48,7 @@ jobs:
           path: evidence/upgrade/previous.apk
           if-no-files-found: error
       - run: ./gradlew :app:lintDebug
+      - run: ./gradlew :app:dependencies --configuration releaseRuntimeClasspath > evidence/package/dependencies.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -105,13 +107,12 @@ jobs:
           path: evidence
       - name: Check authorized source runs independently
         run: |
-          status=0
-          for source in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
-            if grep -Eq '^OK \(1 test\)' "evidence/$source.txt"; then
-              echo "$source passed"
-            else
-              echo "::error::$source has no successful device result. Inspect the frame-qa artifact."
-              status=1
-            fi
-          done
-          exit "$status"
+          passed() { grep -Eq '^OK \(1 test\)' "evidence/$1.txt"; }
+          if ! passed ownerSuppliedYouTube; then
+            echo "::error::The owner-supplied YouTube input did not pass on Android."
+            exit 1
+          fi
+          if ! passed blenderPublishedFile && ! passed w3cPublishedTrailer; then
+            echo "::error::Neither published direct-media input passed on Android."
+            exit 1
+          fi

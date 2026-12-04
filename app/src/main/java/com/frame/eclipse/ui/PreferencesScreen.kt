@@ -79,14 +79,18 @@ fun PreferencesScreen(
         when (section) {
             "" ->
                 listOf(
-                        context.getString(R.string.downloads),
-                        context.getString(R.string.player),
-                        context.getString(R.string.appearance),
-                        context.getString(R.string.storage),
-                        context.getString(R.string.updates),
-                        context.getString(R.string.about),
+                        R.string.downloads to Icons.Outlined.FileDownload,
+                        R.string.player to Icons.Outlined.PlayCircleOutline,
+                        R.string.appearance to Icons.Outlined.Contrast,
+                        R.string.storage to Icons.Outlined.Storage,
+                        R.string.updates to Icons.Outlined.SystemUpdate,
+                        R.string.about to Icons.Outlined.Info,
                     )
-                    .forEach { s -> Section(s) { section = s } }
+                    .forEach { (title, icon) ->
+                        val name = context.getString(title)
+                        Section(name, icon) { section = name }
+                        HorizontalDivider(color = colors.onSurface.copy(alpha = .08f))
+                    }
             context.getString(R.string.downloads) -> {
                 Row(
                     Modifier.fillMaxWidth(),
