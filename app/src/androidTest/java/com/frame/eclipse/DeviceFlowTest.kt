@@ -271,6 +271,10 @@ class DeviceFlowTest {
             val afterLock = checkPaused("screen off")
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
+            val keyguard = app.getSystemService(android.app.KeyguardManager::class.java)
+            withTimeout(5000) {
+                while (!power.isInteractive || keyguard.isKeyguardLocked) delay(25)
+            }
             find(By.desc("Воспроизвести"))
             assertEquals(afterLock, checkPaused("after unlock"))
             press("Воспроизвести")
