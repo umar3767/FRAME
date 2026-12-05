@@ -75,6 +75,16 @@ class RulesTest {
     }
 
     @Test
+    fun playlistSizePreservesUnknownAndOverflow() {
+        assertEquals(1150L, Rules.totalBytes(listOf(1000L, 150L)))
+        assertEquals(Long.MAX_VALUE, Rules.totalBytes(listOf(Long.MAX_VALUE - 1, 1L)))
+        assertNull(Rules.totalBytes(listOf(Long.MAX_VALUE, 1L)))
+        assertNull(Rules.totalBytes(listOf(5L, null)))
+        assertNull(Rules.totalBytes(listOf(-1L, 5L)))
+        assertNull(Rules.totalBytes(emptyList()))
+    }
+
+    @Test
     fun positionsAndStorage() {
         assertEquals(0, Rules.resume(999_000, 1_000_000))
         assertEquals(980_000, Rules.resume(980_000, 1_000_000))

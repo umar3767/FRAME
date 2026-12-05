@@ -20,6 +20,7 @@ class EngineTest {
             instrumentation.context.assets.open("owned.mp4").use { source ->
                 input.outputStream().use { source.copyTo(it) }
             }
+            assertEquals(BuildConfig.DOWNLOADER_VERSION, app.engine.downloaderVersion())
             android.util.Log.i("FrameEngineTest", app.engine.versions())
             for (audio in listOf(false, true)) {
                 val out = File(dir, if (audio) "out.mp3" else "out.mp4")

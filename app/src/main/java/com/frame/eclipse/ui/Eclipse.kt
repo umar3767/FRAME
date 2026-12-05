@@ -6,6 +6,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -153,7 +156,13 @@ fun Timeline(
 }
 
 @Composable
-fun Action(icon: ImageVector, name: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun Action(
+    icon: ImageVector,
+    name: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by
@@ -166,7 +175,7 @@ fun Action(icon: ImageVector, name: String, enabled: Boolean = true, onClick: ()
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
-        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
     ) {
         Icon(
             icon,
@@ -207,7 +216,13 @@ fun Heading(title: String, action: @Composable RowScope.() -> Unit = {}) {
 
 @Composable
 fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(radius).background(colors.surface).padding(3.dp)) {
+    Row(
+        Modifier.fillMaxWidth()
+            .selectableGroup()
+            .clip(radius)
+            .background(colors.surface)
+            .padding(3.dp)
+    ) {
         labels.forEachIndexed { i, s ->
             val fill by
                 androidx.compose.animation.animateColorAsState(
@@ -220,7 +235,7 @@ fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(fill)
-                    .clickable { select(i) },
+                    .selectable(i == selected, role = Role.Tab) { select(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

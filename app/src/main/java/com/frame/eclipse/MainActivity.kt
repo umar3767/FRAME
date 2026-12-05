@@ -12,6 +12,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -20,6 +21,7 @@ import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -454,7 +456,9 @@ class MainActivity : ComponentActivity() {
                                         audioId = null
                                     }
                                 }
-                            BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
+                            BoxWithConstraints(
+                                Modifier.fillMaxWidth().height(64.dp).selectableGroup()
+                            ) {
                                 Row(
                                     Modifier.fillMaxSize(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -476,6 +480,11 @@ class MainActivity : ComponentActivity() {
                                                         getString(R.string.library),
                                                         getString(R.string.downloads),
                                                     )[i],
+                                                    modifier =
+                                                        Modifier.semantics {
+                                                            selected = tab == i && route.isEmpty()
+                                                            role = Role.Tab
+                                                        },
                                                 ) {
                                                     route = ""
                                                     tab = i

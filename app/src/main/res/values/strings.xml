@@ -213,4 +213,6 @@
   <string name="license_texts">Лицензии компонентов</string>
   <string name="confirm_download">Подтвердить загрузку</string>
   <string name="playback_position">Позиция воспроизведения</string>
+  <string name="ultra_hd_playback">Для воспроизведения 2160p телефону нужна поддержка кодека и разрешения исходного видео.</string>
+  <string name="close_panel">Закрыть панель</string>
 </resources>

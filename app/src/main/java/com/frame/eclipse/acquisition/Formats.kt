@@ -1,5 +1,7 @@
 package com.frame.eclipse.acquisition
 
+import com.frame.eclipse.domain.Rules
+
 internal data class StreamFormat(
     val id: String,
     val url: String,
@@ -49,14 +51,8 @@ internal data class StreamFormat(
                             )
                         )
                     val bytes =
-                        when {
-                            selected.hasAudio || audio == null -> selected.bytes
-                            selected.bytes != null &&
-                                audio.bytes != null &&
-                                selected.bytes <= Long.MAX_VALUE - audio.bytes ->
-                                selected.bytes + audio.bytes
-                            else -> null
-                        }
+                        if (selected.hasAudio || audio == null) selected.bytes
+                        else Rules.totalBytes(listOf(selected.bytes, audio.bytes))
                     Choice(height, selected.id, bytes)
                 }
                 .sortedByDescending { it.height }

@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -54,10 +56,12 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
         BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+            val dismissLabel = stringResource(com.frame.eclipse.R.string.close_panel)
             Box(
                 Modifier.fillMaxSize()
                     .graphicsLayer { alpha = .45f * (1f - fraction.value) }
                     .background(Color.Black)
+                    .semantics { contentDescription = dismissLabel }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

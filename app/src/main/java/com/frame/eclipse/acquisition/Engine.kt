@@ -36,12 +36,12 @@ class Engine(private val context: Context) {
             }
             return hash.digest().joinToString("") { "%02x".format(it) }
         }
-        val expected = "89a0d9058ea9018e380b7771898ff46e393a1986dcd13fef331693c87ce1fca4"
+        val expected = com.frame.eclipse.BuildConfig.DOWNLOADER_SHA256
         if (!installed.exists() || digest(installed) != expected) {
             val next = File.createTempFile("frame-runtime-", ".part", installed.parentFile)
             try {
                 context.resources
-                    .openRawResource(com.yausername.youtubedl_android.R.raw.ytdlp)
+                    .openRawResource(com.frame.eclipse.R.raw.ytdlp)
                     .use { data -> next.outputStream().use { data.copyTo(it) } }
                 check(digest(next) == expected && next.renameTo(installed))
             } finally {

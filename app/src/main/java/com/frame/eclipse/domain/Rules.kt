@@ -98,6 +98,16 @@ object Rules {
         else position.coerceIn(0, duration)
     }
 
+    fun totalBytes(parts: List<Long?>): Long? {
+        if (parts.isEmpty()) return null
+        var total = 0L
+        for (size in parts) {
+            if (size == null || size < 0 || size > Long.MAX_VALUE - total) return null
+            total += size
+        }
+        return total
+    }
+
     fun roomFor(free: Long, bytes: Long, copies: Int): Boolean =
         copies > 0 &&
             bytes >= 0 &&

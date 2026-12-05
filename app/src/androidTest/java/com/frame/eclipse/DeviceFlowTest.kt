@@ -2,8 +2,11 @@ package com.frame.eclipse
 
 import android.Manifest
 import android.graphics.Bitmap
-import android.os.SystemClock
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.core.view.descendants
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -79,7 +82,7 @@ class DeviceFlowTest {
     }
 
     @Test
-    fun formatSheetUsesActualFixtureTracksAndSubmitsOnce() = runBlocking {
+    fun formatSheetUsesActualFixtureTracksAndSubmitsOnce(): Unit = runBlocking {
         val media = importFixture("owned.mp4", "Проверка формата")
         val records = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int?>>()
         val scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -114,10 +117,13 @@ class DeviceFlowTest {
             assertFalse(device.hasObject(By.text("${height}p")))
             capture("format-mp3-fixture")
             val submit = find(By.desc("Подтвердить загрузку"))
+            val center = submit.visibleCenter
             submit.click()
             instrumentation.waitForIdleSync()
+            // Tap the same target again, including when a disabled control consumes the gesture.
+            device.click(center.x, center.y)
+            instrumentation.waitForIdleSync()
             assertEquals(listOf(media.title to null), records.toList())
-            assertTrue(device.wait(Until.gone(By.desc("Подтвердить загрузку").enabled(true)), 3000))
         } finally {
             scenario.close()
             app.media.delete(media)
@@ -205,7 +211,7 @@ class DeviceFlowTest {
     }
 
     @Test
-    fun videoPausesAndRequiresExplicitResume() = runBlocking {
+    fun videoPausesAndRequiresExplicitResume(): Unit = runBlocking {
         val dao = app.db.catalog()
         val video = importFixture("visual.mp4", "Цвет и движение")
         val scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -215,26 +221,55 @@ class DeviceFlowTest {
             find(By.desc("Блокировать")).click()
             find(By.desc("Разблокировать")).click()
             capture("video")
+            lateinit var player: Player
+            var task = -1
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView as ViewGroup
+                player =
+                    requireNotNull(root.descendants.filterIsInstance<PlayerView>().first().player)
+                task = activity.taskId
+            }
+            suspend fun waitForPlayback() =
+                withTimeout(12000) {
+                    while (!withContext(Dispatchers.Main) { player.isPlaying }) delay(50)
+                }
+            suspend fun checkPaused(): Long {
+                withTimeout(1000) {
+                    while (withContext(Dispatchers.Main) { player.playWhenReady }) delay(25)
+                }
+                val position = withContext(Dispatchers.Main) { player.currentPosition }
+                delay(1500)
+                withContext(Dispatchers.Main) {
+                    assertFalse(player.isPlaying)
+                    assertEquals(position, player.currentPosition)
+                }
+                return position
+            }
+            waitForPlayback()
             device.sleep()
-            SystemClock.sleep(1100)
-            val afterLock = dao.find(video.id)!!.position
-            SystemClock.sleep(1400)
-            assertEquals(afterLock, dao.find(video.id)!!.position)
+            val afterLock = checkPaused()
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
+            find(By.desc("Воспроизвести"))
+            assertEquals(afterLock, checkPaused())
             press("Воспроизвести")
-            withTimeout(12000) {
-                while (requireNotNull(dao.find(video.id)).position < afterLock + 1000) delay(120)
+            waitForPlayback()
+            withTimeout(10000) {
+                while (
+                    withContext(Dispatchers.Main) { player.currentPosition } < afterLock + 1000
+                ) delay(100)
             }
             device.pressHome()
-            SystemClock.sleep(1300)
-            val stopped = dao.find(video.id)!!.position
-            SystemClock.sleep(1500)
-            assertEquals(stopped, dao.find(video.id)!!.position)
-            device.executeShellCommand(
-                "am start -W -n " + app.packageName + "/com.frame.eclipse.MainActivity"
-            )
+            val stopped = checkPaused()
+            withTimeout(5000) {
+                while (
+                    kotlin.math.abs(requireNotNull(dao.find(video.id)).position - stopped) > 200
+                ) delay(100)
+            }
+            val manager = app.getSystemService(android.app.ActivityManager::class.java)
+            manager.appTasks.first { it.taskInfo.id == task }.moveToFront()
             find(By.desc("Воспроизвести"))
+            assertEquals(stopped, checkPaused())
         } catch (error: Throwable) {
             runCatching { capture("video-failure") }
             throw error
@@ -247,7 +282,7 @@ class DeviceFlowTest {
     }
 
     @Test
-    fun homeAndLibraryAtFourWidthsWithLargeText() = runBlocking {
+    fun homeAndLibraryAtFourWidthsWithLargeText(): Unit = runBlocking {
         val previousSize =
             device
                 .executeShellCommand("wm size")
@@ -296,7 +331,7 @@ class DeviceFlowTest {
     }
 
     @Test
-    fun libraryPlaybackAndScreens() = runBlocking {
+    fun libraryPlaybackAndScreens(): Unit = runBlocking {
         val dao = app.db.catalog()
         val video = importFixture("visual.mp4", "Цвет и движение")
         val audio = importFixture("tone.mp3", "Контрольный тон")

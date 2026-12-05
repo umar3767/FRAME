@@ -2,16 +2,20 @@ package com.frame.eclipse.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.*
 import com.frame.eclipse.FrameApp
 import com.frame.eclipse.R
 import com.frame.eclipse.acquisition.Source
+import com.frame.eclipse.domain.Rules
 import kotlinx.coroutines.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,10 +33,10 @@ fun FormatSheet(
     var processing by remember(url) { mutableStateOf(true) }
     var error by remember(url) { mutableStateOf("") }
     var sequence by remember(url) { mutableIntStateOf(0) }
-    var audio by remember { mutableStateOf(false) }
-    var quality by remember { mutableStateOf<Int?>(null) }
-    var submitting by remember { mutableStateOf(false) }
-    var playlist by remember { mutableStateOf(false) }
+    var audio by remember(url) { mutableStateOf(false) }
+    var quality by remember(url) { mutableStateOf<Int?>(null) }
+    var submitting by remember(url) { mutableStateOf(false) }
+    var playlist by remember(url) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun apply(list: List<Source>) {
         chosen = list
@@ -86,9 +90,11 @@ fun FormatSheet(
                 playlist && chosen.isEmpty() -> {
                     sources.forEach { s ->
                         Row(
-                            Modifier.fillMaxWidth().clickable {
-                                selected =
-                                    if (s.url in selected) selected - s.url else selected + s.url
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                                value = s.url in selected,
+                                role = Role.Checkbox,
+                            ) { checked ->
+                                selected = if (checked) selected + s.url else selected - s.url
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -184,10 +190,17 @@ fun FormatSheet(
                     if (!audio) {
                         if (chosen.any { !it.audio }) Notice(app.getString(R.string.silent_video))
                         if (heights.isEmpty()) Notice(app.getString(R.string.no_resolutions))
+                        if (2160 in heights) Notice(app.getString(R.string.ultra_hd_playback))
                         heights.forEach { h ->
-                            val sizes = chosen.map { s -> s.choices.first { it.height == h }.bytes }
+                            val size =
+                                Rules.totalBytes(
+                                    chosen.map { s -> s.choices.first { it.height == h }.bytes }
+                                )
                             Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                                    selected = quality == h,
+                                    role = Role.RadioButton,
+                                ) {
                                     quality = h
                                 },
                                 verticalAlignment = Alignment.CenterVertically,
@@ -196,9 +209,8 @@ fun FormatSheet(
                                 Spacer(Modifier.width(12.dp))
                                 Label(h.toString() + "p", modifier = Modifier.weight(1f))
                                 Label(
-                                    if (sizes.any { it == null })
-                                        app.getString(R.string.unknown_size)
-                                    else "≈ " + bytes(sizes.filterNotNull().sum()),
+                                    if (size == null) app.getString(R.string.unknown_size)
+                                    else "≈ " + bytes(size),
                                     12,
                                     true,
                                 )
@@ -211,8 +223,10 @@ fun FormatSheet(
                         )
                     Button(
                         onClick = {
-                            submitting = true
-                            confirm(chosen, if (audio) null else quality)
+                            if (!submitting) {
+                                submitting = true
+                                confirm(chosen, if (audio) null else quality)
+                            }
                         },
                         enabled =
                             !submitting &&

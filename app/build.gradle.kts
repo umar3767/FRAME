@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.compose)
     alias(libs.plugins.ksp)
 }
+val downloaderVersion = "2026.11.23"
+val downloaderSha256 = "e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256"
 android {
     ndkVersion = "28.2.13676358"
     namespace = "com.frame.eclipse"
@@ -12,8 +14,10 @@ android {
         applicationId = "com.frame.eclipse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.2.5"
+        versionCode = 8
+        versionName = "0.2.6"
+        buildConfigField("String", "DOWNLOADER_VERSION", "\"$downloaderVersion\"")
+        buildConfigField("String", "DOWNLOADER_SHA256", "\"$downloaderSha256\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -36,9 +40,20 @@ val buildEngine by tasks.registering(Exec::class) {
         androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/28.2.13676358").asFile.absolutePath })
     commandLine("bash", rootProject.file("tools/build-engine.sh"), ndk.get(), generatedEngine.get().asFile)
 }
+val downloaderResources = layout.buildDirectory.dir("generated/frameDownloaderRes")
+val packageDownloader by tasks.registering(Exec::class) {
+    val script = rootProject.file("tools/package-downloader.sh")
+    val output = downloaderResources.map { it.file("raw/ytdlp") }
+    inputs.file(script)
+    inputs.property("version", downloaderVersion)
+    inputs.property("sha256", downloaderSha256)
+    outputs.file(output)
+    commandLine("bash", script, downloaderVersion, downloaderSha256, output.get().asFile)
+}
+android.sourceSets["main"].res.srcDir(downloaderResources)
 android.sourceSets["main"].jniLibs.srcDir(generatedEngine)
 android.sourceSets["androidTest"].assets.srcDir("schemas")
-tasks.named("preBuild").configure { dependsOn(buildEngine) }
+tasks.named("preBuild").configure { dependsOn(buildEngine, packageDownloader) }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
