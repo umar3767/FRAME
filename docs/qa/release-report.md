@@ -16,3 +16,9 @@
 Версия 0.2.4 исправляет оба сценария UI. Результаты последующих запусков публикуются с каждой ревизией. Контрольная сумма и сертификат локальной сборки и сборки CI учитываются отдельно. [Проверка исправлений](https://github.com/umar3767/FRAME/actions/runs/47401892131)
 
 [Журнал по этапам P00–P07](../../PROGRESS.md) · [Матрица функций](traceability.md) · [Сравнение ECLIPSE](visual-review.md) · [Движок и зависимости](runtime.md) · [Установка и подпись с телефона](../PHONE_DELIVERY.md)
+
+## 2026-12-05 — 0.2.6, versionCode 8
+
+[Run 47472828781](https://github.com/umar3767/FRAME/actions/runs/47472828781), commit [002f40fa](https://github.com/umar3767/FRAME/commit/002f40fa7db4bba6052abd50167a5a0944e5d411). Verified directly from GitHub Actions job logs: Android build, Lint/unit checks, APK verification and device job completed successfully; AndroidJUnitRunner reported OK (18 tests) and both upgrade checks reported OK (1 test) each. The independent authorized-source job failed on ownerSuppliedYouTube. Its script exits before evaluating the direct-source condition when YouTube fails, so do not infer this run's W3C/Blender result from the job summary alone. Previous direct W3C success remains documented above. Overall CI remains FAIL; status remains PREVIEW. [APK ZIP](https://github.com/umar3767/FRAME/actions/runs/47472828781/artifacts/15912512710) · [Device evidence](https://github.com/umar3767/FRAME/actions/runs/47472828781/artifacts/15912409703) · [Build reports](https://github.com/umar3767/FRAME/actions/runs/47472828781/artifacts/15911809307).
+
+0.2.7 adds strict HTTP partial-response validation and range byte-count verification, with a new Android regression test. These changes are pending fresh CI; the 0.2.6 test results do not certify 0.2.7. No release gate was removed. YouTube remains unverified; no access-control workaround was added. G0, G2, G3, G4, G5 remain open.
