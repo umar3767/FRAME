@@ -14,8 +14,8 @@ android {
         applicationId = "com.frame.eclipse"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.2.8"
+        versionCode = 11
+        versionName = "0.2.9"
         buildConfigField("String", "DOWNLOADER_VERSION", "\"$downloaderVersion\"")
         buildConfigField("String", "DOWNLOADER_SHA256", "\"$downloaderSha256\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
