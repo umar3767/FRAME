@@ -282,6 +282,33 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun videoSurvivesLandscapeAndRestoresPortrait(): Unit = runBlocking {
+        val video = importFixture("visual.mp4", "Проверка поворота")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            press("Медиатека")
+            label(video.title).click()
+            press("Пауза")
+            find(By.desc("Воспроизвести"))
+            device.setOrientationLeft()
+            withTimeout(10000) { while (device.displayWidth <= device.displayHeight) delay(100) }
+            label(video.title)
+            find(By.desc("Воспроизвести"))
+            capture("video-landscape")
+            device.setOrientationNatural()
+            withTimeout(10000) { while (device.displayWidth >= device.displayHeight) delay(100) }
+            label(video.title)
+            find(By.desc("Воспроизвести"))
+            capture("video-portrait")
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+            scenario.close()
+            app.media.delete(video)
+        }
+    }
+
+    @Test
     fun homeAndLibraryAtFourWidthsWithLargeText(): Unit = runBlocking {
         val previousSize =
             device

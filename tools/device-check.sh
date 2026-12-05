@@ -26,7 +26,13 @@ adb shell wm density 320
 adb shell wm size 786x1704
 adb shell cmd uimode night yes
 adb shell wm dismiss-keyguard
+adb shell am force-stop "$pkg"
+adb shell mkdir -p /sdcard/Download/frame-qa
+adb shell screenrecord --size 384x832 --bit-rate 1500000 --time-limit 5 /sdcard/Download/frame-qa/startup.mp4 &
+recording_pid=$!
+sleep 0.5
 adb shell am start -W -n "$pkg/com.frame.eclipse.MainActivity" | tee evidence/startup.txt
+wait "$recording_pid"
 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg"
 adb exec-out screencap -p > evidence/launch.png
 # Android's instrumentation command may exit zero even on assertion failure.

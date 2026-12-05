@@ -25,23 +25,36 @@ data class Source(
     val preview: ByteArray? = null,
 )
 
-class HttpMedia(private val context: android.content.Context) {
-    private val client =
-        OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .dns(
-                object : Dns {
-                    override fun lookup(hostname: String) =
-                        InetAddress.getAllByName(hostname).toList().also { addresses ->
-                            if (addresses.isEmpty() || addresses.any { !Rules.publicAddress(it) })
-                                throw IOException(context.getString(R.string.address_unavailable))
-                        }
-                }
-            )
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .build()
+class HttpMedia
+internal constructor(
+    private val context: android.content.Context,
+    private val calls: Call.Factory,
+) {
+    constructor(context: android.content.Context) : this(context, buildClient(context))
+
+    companion object {
+        private fun buildClient(context: android.content.Context): OkHttpClient =
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .dns(
+                    object : Dns {
+                        override fun lookup(hostname: String) =
+                            InetAddress.getAllByName(hostname).toList().also { addresses ->
+                                if (
+                                    addresses.isEmpty() ||
+                                        addresses.any { !Rules.publicAddress(it) }
+                                )
+                                    throw IOException(
+                                        context.getString(R.string.address_unavailable)
+                                    )
+                            }
+                    }
+                )
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .build()
+    }
 
     fun open(url: String, range: String? = null, validator: String? = null): Response {
         var uri = Rules.url(url)
@@ -50,7 +63,7 @@ class HttpMedia(private val context: android.content.Context) {
                 Request.Builder().url(uri.toASCIIString()).header("Accept-Encoding", "identity")
             if (range != null) req.header("Range", range)
             if (validator != null) req.header("If-Range", validator)
-            val resp = client.newCall(req.build()).execute()
+            val resp = calls.newCall(req.build()).execute()
             if (resp.code !in listOf(301, 302, 303, 307, 308)) {
                 if (!resp.isSuccessful) {
                     val code = resp.code
