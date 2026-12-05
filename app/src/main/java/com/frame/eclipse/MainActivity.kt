@@ -35,6 +35,8 @@ import com.frame.eclipse.playback.AudioService
 import com.frame.eclipse.ui.*
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private var shared by mutableStateOf<Pair<String, String>?>(null)
@@ -283,9 +285,36 @@ class MainActivity : ComponentActivity() {
                 videoId = null
             } else route = ""
         }
+        var pendingPlayback by remember { mutableStateOf<Job?>(null) }
+        // MediaSession connection is asynchronous. A tap during startup must not be lost.
         fun launchPlayer(item: Media, list: List<Media> = items) {
-            returnRoute.value = route
-            play(item, list)
+            pendingPlayback?.cancel()
+            val requestedRoute = route
+            val requestedTab = tab
+            if (controller != null) {
+                returnRoute.value = route
+                play(item, list)
+                return
+            }
+            pendingPlayback = scope.launch {
+                notify(getString(R.string.audio_connecting))
+                val connected = withTimeoutOrNull(12_000L) {
+                    snapshotFlow { controller }.filterNotNull().first()
+                }
+                // Do not open a player after the user has navigated elsewhere.
+                if (route != requestedRoute || tab != requestedTab) return@launch
+                if (connected == null) {
+                    notify(getString(R.string.audio_disconnected))
+                    return@launch
+                }
+                if (items.none { it.id == item.id }) return@launch
+                snack.currentSnackbarData?.dismiss()
+                returnRoute.value = route
+                play(item, list)
+            }
+        }
+        LaunchedEffect(route, tab) {
+            pendingPlayback?.cancel()
         }
         BackHandler(route.isNotEmpty() || tab != 0) { if (route.isNotEmpty()) close() else tab = 0 }
         Eclipse(if (route == "video") true else dark) {
