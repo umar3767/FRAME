@@ -112,8 +112,8 @@ internal constructor(
                     when (code) {
                         401,
                         403,
-                        429,
                         451 -> throw SourceUnavailable(R.string.source_restricted, context)
+                        429 -> throw SourceUnavailable(R.string.source_rate_limited, context)
                         404,
                         410 -> throw SourceUnavailable(R.string.source_missing, context)
                         408,
