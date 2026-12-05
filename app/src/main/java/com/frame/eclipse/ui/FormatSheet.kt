@@ -39,6 +39,7 @@ fun FormatSheet(
     var playlist by remember(url) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun apply(list: List<Source>) {
+        require(list.isNotEmpty())
         chosen = list
         quality =
             list
@@ -50,8 +51,17 @@ fun FormatSheet(
     LaunchedEffect(url, sequence) {
         processing = true
         error = ""
+        sources = emptyList()
+        chosen = emptyList()
+        selected = emptySet()
+        quality = null
+        audio = false
+        playlist = false
+        submitting = false
         try {
             sources = withTimeout(60000) { resolve(url) }
+            if (sources.isEmpty())
+                throw com.frame.eclipse.acquisition.SourceUnavailable(R.string.no_formats, app)
             playlist =
                 sources.size > 1 ||
                     sources.singleOrNull()?.let {
@@ -85,7 +95,9 @@ fun FormatSheet(
                 }
                 error.isNotEmpty() -> {
                     Notice(error)
+                    Notice(app.getString(R.string.source_help))
                     TextButton(onClick = { sequence++ }) { Text(app.getString(R.string.retry)) }
+                    TextButton(onClick = close) { Text(app.getString(R.string.change_link)) }
                 }
                 playlist && chosen.isEmpty() -> {
                     sources.forEach { s ->
