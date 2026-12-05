@@ -51,9 +51,23 @@ class DeviceFlowTest {
     private fun press(label: String) = find(By.desc(label)).click()
 
     private fun scrollToAction(description: String) {
-        if (!device.hasObject(By.desc(description))) {
-            UiScrollable(UiSelector().scrollable(true))
-                .scrollIntoView(UiSelector().description(description))
+        val selector = By.desc(description)
+        // First let asynchronous MediaSession/Compose navigation expose the actual control.
+        device.wait(Until.findObject(selector), 2500)?.let {
+            it.click()
+            return
+        }
+        // A scroll container is optional when the entire screen fits in the viewport.
+        // Wait for it instead of querying a stale tree during the player transition.
+        if (device.wait(Until.hasObject(By.scrollable(true)), 5000) == true &&
+            !device.hasObject(selector)
+        ) {
+            try {
+                UiScrollable(UiSelector().scrollable(true))
+                    .scrollIntoView(UiSelector().description(description))
+            } catch (_: UiObjectNotFoundException) {
+                // Layout may have changed after the lookup; still require the real action below.
+            }
         }
         press(description)
     }
@@ -381,6 +395,8 @@ class DeviceFlowTest {
             label("Ничего не найдено")
             press("Поиск")
             label("Контрольный тон").click()
+            // The audio player's top action establishes that navigation actually completed.
+            find(By.desc("Свернуть плеер"))
             scrollToAction("Таймер сна")
             label("Выключить").click()
             capture("audio")
