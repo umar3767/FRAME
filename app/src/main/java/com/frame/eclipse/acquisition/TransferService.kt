@@ -307,6 +307,7 @@ class TransferService : Service() {
         } catch (e: Exception) {
             val message =
                 when (e) {
+                    is SourceUnavailable -> getString(e.resource)
                     is SecurityException -> getString(R.string.folder_revoked)
                     else ->
                         e.message?.takeIf {
