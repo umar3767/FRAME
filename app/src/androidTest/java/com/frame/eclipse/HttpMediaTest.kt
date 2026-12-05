@@ -117,8 +117,11 @@ class HttpMediaTest {
             else {
                 val failure = assertThrows(SourceUnavailable::class.java) { server.open(url) }
                 assertEquals(
-                    if (code == 404 || code == 410) R.string.source_missing
-                    else R.string.source_restricted,
+                    when (code) {
+                        404, 410 -> R.string.source_missing
+                        429 -> R.string.source_rate_limited
+                        else -> R.string.source_restricted
+                    },
                     failure.resource,
                 )
             }
