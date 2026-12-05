@@ -171,6 +171,9 @@
   <string name="sort_size">По размеру</string>
   <string name="source_changed">Файл изменился. Начните загрузку заново</string>
   <string name="source_restricted">Источник ограничил доступ к файлу</string>
+  <string name="source_rate_limited">Источник ограничил число запросов. Повторите позже.</string>
+  <string name="source_help">Проверьте доступность ссылки. Если скачивание недоступно, используйте разрешённую прямую ссылку на файл или импортируйте сохранённое медиа.</string>
+  <string name="change_link">Изменить ссылку</string>
   <string name="speed">Скорость</string>
   <string name="storage">Память</string>
   <string name="subtitles">Субтитры</string>
