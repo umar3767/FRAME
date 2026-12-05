@@ -41,6 +41,20 @@ import kotlinx.coroutines.flow.first
 class MainActivity : ComponentActivity() {
     private var shared by mutableStateOf<Pair<String, String>?>(null)
 
+    // Video is foreground-only. Call the active player before delegating lifecycle events.
+    // Audio is owned by MediaSessionService and deliberately unaffected.
+    internal var pauseVideoPlayback: (() -> Unit)? = null
+
+    override fun onPause() {
+        pauseVideoPlayback?.invoke()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        pauseVideoPlayback?.invoke()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
