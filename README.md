@@ -1,7 +1,12 @@
 # FRAME ECLIPSE
-Private Android offline media player and authorized media downloader. Russian UI, no ads, no account, no backend. Production documentation is ready; application implementation and QA have not started at this checkpoint.
+Private Android offline media player and authorized media downloader. Russian UI, no ads, no account, no backend. Android implementation and QA are in progress on `feature/frame-android`. Status: PREVIEW, not a final release.
 
-## Start development
+## Current verified preview
+- [Android 0.2.6 build and test results](https://github.com/umar3767/FRAME/actions/runs/47472828781): build and Android device jobs passed (18 instrumented tests; two upgrade checks); the separate YouTube integration gate failed.
+- [Installable preview ZIP](https://github.com/umar3767/FRAME/actions/runs/47472828781/artifacts/15912512710) — extract `app-debug.apk` on Android after signing in to GitHub.
+- [Current acceptance report](docs/qa/release-report.md). Physical-device validation, visual acceptance, YouTube integration and permanent signing are still open.
+
+## Start or resume development
 1. Select this repository in Codex.
 2. Send: «Прочитай AGENTS.md и START.md. Реализуй FRAME по всей документации и визуальным эталонам до проверенного APK. Продолжай автономно.»
 3. See [START.md](START.md) for full execution and resume contracts.
@@ -14,4 +19,4 @@ Private Android offline media player and authorized media downloader. Russian UI
 - [PROGRESS.md](PROGRESS.md) — current checkpoint.
 - [Phone-only delivery](docs/PHONE_DELIVERY.md) — CI, APK signing and installation process.
 
-No APK is available yet. No manual file uploads are required to start.
+No final signed release APK is available yet. No manual file uploads are required to resume.
