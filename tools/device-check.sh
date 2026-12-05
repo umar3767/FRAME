@@ -4,7 +4,7 @@ mkdir -p evidence
 pkg=com.frame.eclipse.preview
 runner="$pkg.test/androidx.test.runner.AndroidJUnitRunner"
 collect() {
-  adb logcat -d -s FrameEngineTest:I FrameSourceTest:I FrameLifecycle:I AndroidRuntime:E > evidence/device.log
+  adb logcat -d -s FrameEngineTest:I FrameSourceTest:I FrameSourceStatus:I FrameLifecycle:I AndroidRuntime:E > evidence/device.log
   mkdir -p evidence/screens
   adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 }
