@@ -235,7 +235,7 @@ class TransferService : Service() {
                                     error(getString(R.string.source_changed))
                                 }
                                 val body = requireNotNull(response.body)
-                                val bytes = body.contentLength().takeIf { it > 0 }
+                                val bytes = HttpMedia.responseBytes(response)
                                 val etag =
                                     response.header("ETag")?.takeIf {
                                         it.startsWith('"') && it.length < 512
