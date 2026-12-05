@@ -26,3 +26,7 @@
 ## 2026-12-05 — 0.2.7 and 0.2.8 follow-up
 
 [0.2.7 run 47536276817](https://github.com/umar3767/FRAME/actions/runs/47536276817): package/build job PASS; two upgrade tests PASS; 18/19 device tests PASS including HTTP integrity regression. The failing device test is libraryPlaybackAndScreens at the sleep-timer action, with UiObjectNotFoundException for a scrollable container. The independent YouTube gate failed. 0.2.8 addresses asynchronous player connection and UI test synchronization without removing any assertion or release gate. Exact UI failure state has not been independently confirmed from an image. 0.2.8 remains unverified until fresh CI completes. No owner-device test or release signing completed; status PREVIEW.
+
+## 2026-12-05 — 0.2.8 / 0.2.9
+
+[0.2.8 CI](https://github.com/umar3767/FRAME/actions/runs/47538103266): build PASS; both upgrade scenarios PASS; 18/19 Android tests PASS. Library/audio UI regression passed. The video pause/resume scenario failed on its 1000 ms timeout; exact transition not distinguishable from previous assertion. YouTube external gate remains FAIL. 0.2.9 introduces redundant foreground-only video lifecycle guards, immediate pause state and diagnostic test stages (including Activity onPause/onResume); retains the one-second deadline measured after actual system state transition. Each external source outcome will be reported separately in device logs. Fresh CI pending. Permanent release signing, full visual acceptance, authorized YouTube test and owner ARM64 validation remain open; PREVIEW only.
