@@ -7,6 +7,22 @@ import org.junit.Test
 
 class RulesTest {
     @Test
+    fun extractorFailuresAreClassifiedWithoutExposingDiagnostics() {
+        val cases = mapOf(
+            "ERROR: Sign in to confirm" to R.string.source_restricted,
+            "HTTP Error 403: Forbidden" to R.string.source_restricted,
+            "HTTP Error 429: Too Many Requests" to R.string.source_rate_limited,
+            "HTTP Error 404: Not Found" to R.string.source_missing,
+            "HTTP Error 410: Gone" to R.string.source_missing,
+            "Requested format is not available" to R.string.no_formats,
+            "Connection timed out" to R.string.timeout,
+            "Unexpected extractor output" to R.string.formats_failed,
+        )
+        for ((diagnostic, expected) in cases)
+            assertEquals(expected, com.frame.eclipse.acquisition.extractorFailureResource(diagnostic))
+    }
+
+    @Test
     fun links() {
         assertEquals("youtu.be", Rules.url(" https://youtu.be/example ").host)
         for (bad in
