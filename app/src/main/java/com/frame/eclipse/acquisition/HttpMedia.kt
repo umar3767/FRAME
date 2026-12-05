@@ -32,7 +32,48 @@ internal constructor(
 ) {
     constructor(context: android.content.Context) : this(context, buildClient(context))
 
+    private data class PartialContent(val first: Long, val last: Long, val total: Long?) {
+        val length: Long get() = last - first + 1
+    }
+
     companion object {
+        private fun partialContent(response: Response): PartialContent? {
+            val match =
+                Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+|\\*)")
+                    .matchEntire(response.header("Content-Range").orEmpty()) ?: return null
+            val first = match.groupValues[1].toLongOrNull() ?: return null
+            val last = match.groupValues[2].toLongOrNull() ?: return null
+            val rawTotal = match.groupValues[3]
+            val total = if (rawTotal == "*") null else rawTotal.toLongOrNull() ?: return null
+            if (last < first || last == Long.MAX_VALUE || (total != null && last >= total))
+                return null
+            return PartialContent(first, last, total)
+        }
+
+        /** For a validated 206 response use its range length, including chunked bodies. */
+        internal fun responseBytes(response: Response): Long? =
+            if (response.code == 206) partialContent(response)?.length
+            else response.body?.contentLength()?.takeIf { it >= 0 }
+
+        private fun validPartial(response: Response, range: String?): Boolean {
+            val requested =
+                Regex("bytes=([0-9]+)-([0-9]*)").matchEntire(range.orEmpty()) ?: return false
+            val first = requested.groupValues[1].toLongOrNull() ?: return false
+            val rawLast = requested.groupValues[2]
+            val last = if (rawLast.isEmpty()) null else rawLast.toLongOrNull() ?: return false
+            val actual = partialContent(response) ?: return false
+            if (actual.first != first) return false
+            if (last != null) {
+                if (actual.last > last) return false
+            } else {
+                // An open-ended resume must contain the remainder of the resource.
+                val total = actual.total ?: return false
+                if (actual.last != total - 1) return false
+            }
+            val length = response.body?.contentLength() ?: return false
+            return length < 0 || length == actual.length
+        }
+
         private fun buildClient(context: android.content.Context): OkHttpClient =
             OkHttpClient.Builder()
                 .followRedirects(false)
@@ -80,6 +121,10 @@ internal constructor(
                             throw IOException(context.getString(R.string.http_error, code))
                         else -> throw SourceUnavailable(R.string.formats_failed, context)
                     }
+                }
+                if (resp.code == 206 && !validPartial(resp, range)) {
+                    resp.close()
+                    throw IOException(context.getString(R.string.incomplete_file))
                 }
                 return resp
             }
