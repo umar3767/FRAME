@@ -43,6 +43,16 @@ result=$upgrade_result
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
 grep -Eq '^OK \([1-9][0-9]* tests?\)' evidence/device-tests.txt || result=1
 for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
-    adb shell am instrument -w -e class "com.frame.eclipse.AuthorizedSourceTest#$method" "$runner" > "evidence/$method.txt"
+    # Report each source independently, even if instrumentation transport fails.
+    # The required authorized-source job still checks the original JUnit evidence.
+    if adb shell am instrument -w -e class "com.frame.eclipse.AuthorizedSourceTest#$method" "$runner" > "evidence/$method.txt"; then
+        if grep -Eq '^OK \(1 test\)' "evidence/$method.txt"; then
+            printf '%s: PASS\n' "$method"
+        else
+            printf '%s: FAIL (see device evidence)\n' "$method"
+        fi
+    else
+        printf '%s: FAIL (instrumentation transport)\n' "$method"
+    fi
 done
 exit "$result"
