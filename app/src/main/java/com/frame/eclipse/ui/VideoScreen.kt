@@ -30,6 +30,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.frame.eclipse.FrameApp
+import com.frame.eclipse.MainActivity
 import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import com.frame.eclipse.domain.Rules
@@ -95,6 +96,28 @@ fun VideoScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var gestureEpoch by remember { mutableIntStateOf(0) }
+    val power = activity.getSystemService(android.os.PowerManager::class.java)
+    val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
+    fun canPlayVideo(): Boolean =
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            power.isInteractive && !keyguard.isKeyguardLocked
+
+    fun pauseVideo() {
+        firstPlay = false
+        player.pause()
+        playing = false
+        visible = true
+        if (player.currentMediaItem != null) {
+            restored = player.currentPosition
+            position = restored
+            app.savePosition(item.id, restored)
+        }
+    }
+
+    fun requestPlay() {
+        if (canPlayVideo()) player.play() else pauseVideo()
+    }
+
     val subtitlePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -116,10 +139,12 @@ fun VideoScreen(
         player.setPlaybackSpeed(speed)
         if (firstPlay) {
             firstPlay = false
-            player.play()
+            requestPlay()
         }
         var lastSave = android.os.SystemClock.elapsedRealtime()
         while (isActive) {
+            // Backup guard if a screen-off broadcast is delayed or a lifecycle event is missed.
+            if (player.playWhenReady && !canPlayVideo()) pauseVideo()
             position = player.currentPosition
             restored = position
             playing = player.isPlaying
@@ -133,19 +158,26 @@ fun VideoScreen(
         }
     }
     DisposableEffect(player, lifecycle) {
-        fun pause() {
-            player.pause()
-            visible = true
-            restored = player.currentPosition
-            app.savePosition(item.id, restored)
-        }
+        val host = activity as? MainActivity
+        val pauseCallback: () -> Unit = { pauseVideo() }
+        host?.pauseVideoPlayback = pauseCallback
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) pause()
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)
+                pauseVideo()
         }
+        val playbackListener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady && !canPlayVideo()) pauseVideo()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
+            }
+        }
+        player.addListener(playbackListener)
         val lockReceiver =
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
-                    pause()
+                    pauseVideo()
                 }
             }
         lifecycle.addObserver(observer)
@@ -156,10 +188,12 @@ fun VideoScreen(
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         onDispose {
-            pause()
-            player.release()
-            activity.unregisterReceiver(lockReceiver)
+            if (host != null && host.pauseVideoPlayback === pauseCallback) host.pauseVideoPlayback = null
             lifecycle.removeObserver(observer)
+            activity.unregisterReceiver(lockReceiver)
+            player.removeListener(playbackListener)
+            pauseVideo()
+            player.release()
         }
     }
     DisposableEffect(full) {
@@ -360,7 +394,7 @@ fun VideoScreen(
                         if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         activity.getString(if (playing) R.string.pause_playback else R.string.play),
                     ) {
-                        if (player.isPlaying) player.pause() else player.play()
+                        if (player.playWhenReady) pauseVideo() else requestPlay()
                     }
                     Action(Icons.Outlined.Forward10, activity.getString(R.string.seek_forward)) {
                         seek(player.currentPosition + step * 1000L)
@@ -371,7 +405,7 @@ fun VideoScreen(
                     TextButton(
                         onClick = {
                             player.prepare()
-                            player.play()
+                            requestPlay()
                         }
                     ) {
                         Text(it + activity.getString(R.string.retry_suffix))
