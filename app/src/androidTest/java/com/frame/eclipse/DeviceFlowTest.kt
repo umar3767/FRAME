@@ -247,25 +247,32 @@ class DeviceFlowTest {
                 withTimeout(12000) {
                     while (!withContext(Dispatchers.Main) { player.isPlaying }) delay(50)
                 }
-            suspend fun checkPaused(): Long {
-                withTimeout(1000) {
+            suspend fun checkPaused(reason: String): Long {
+                val paused = withTimeoutOrNull(1000) {
                     while (withContext(Dispatchers.Main) { player.playWhenReady }) delay(25)
-                }
+                    true
+                } ?: false
+                assertTrue("$reason: playWhenReady remained true after 1 second", paused)
                 val position = withContext(Dispatchers.Main) { player.currentPosition }
                 delay(1500)
                 withContext(Dispatchers.Main) {
-                    assertFalse(player.isPlaying)
-                    assertEquals(position, player.currentPosition)
+                    assertFalse("$reason: video is still playing", player.isPlaying)
+                    assertEquals("$reason: position advanced while paused", position, player.currentPosition)
                 }
+                android.util.Log.i("FrameLifecycle", "$reason: video paused at ${position}ms")
                 return position
             }
             waitForPlayback()
             device.sleep()
-            val afterLock = checkPaused()
+            // Input injection can return before Android actually changes its display state.
+            // Require the real state transition, then keep the original one-second pause target.
+            val power = app.getSystemService(android.os.PowerManager::class.java)
+            withTimeout(5000) { while (power.isInteractive) delay(25) }
+            val afterLock = checkPaused("screen off")
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
             find(By.desc("Воспроизвести"))
-            assertEquals(afterLock, checkPaused())
+            assertEquals(afterLock, checkPaused("after unlock"))
             press("Воспроизвести")
             waitForPlayback()
             withTimeout(10000) {
@@ -273,8 +280,9 @@ class DeviceFlowTest {
                     withContext(Dispatchers.Main) { player.currentPosition } < afterLock + 1000
                 ) delay(100)
             }
-            device.pressHome()
-            val stopped = checkPaused()
+            assertTrue("Home input failed", device.pressHome())
+            withTimeout(5000) { while (device.currentPackageName == app.packageName) delay(25) }
+            val stopped = checkPaused("background")
             withTimeout(5000) {
                 while (
                     kotlin.math.abs(requireNotNull(dao.find(video.id)).position - stopped) > 200
@@ -283,7 +291,14 @@ class DeviceFlowTest {
             val manager = app.getSystemService(android.app.ActivityManager::class.java)
             manager.appTasks.first { it.taskInfo.id == task }.moveToFront()
             find(By.desc("Воспроизвести"))
-            assertEquals(stopped, checkPaused())
+            assertEquals(stopped, checkPaused("after returning to app"))
+            // An activity can lose resumed state without receiving a screen-off broadcast.
+            press("Воспроизвести")
+            waitForPlayback()
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            val afterPause = checkPaused("activity onPause")
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            assertEquals(afterPause, checkPaused("activity onResume"))
         } catch (error: Throwable) {
             runCatching { capture("video-failure") }
             throw error
