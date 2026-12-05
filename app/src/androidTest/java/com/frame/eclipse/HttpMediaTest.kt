@@ -60,6 +60,33 @@ class HttpMediaTest {
     }
 
     @Test
+    fun rejectsIncompleteOrUnsolicitedPartialResponses() {
+        fun partial(header: String?, bytes: ByteArray = byteArrayOf(5)) = adapter { request ->
+            response(request, 206, bytes).apply {
+                if (header != null) header("Content-Range", header)
+            }.build()
+        }
+        assertThrows(IOException::class.java) {
+            partial("bytes 0-0/21").open(url).close()
+        }
+        for (header in listOf(null, "bytes 19-19/21", "bytes 20-20/20",
+                "bytes 20-20/22", "bytes 20-20/*", "bytes 20-21/22")) {
+            assertThrows(IOException::class.java) {
+                partial(header).open(url, "bytes=20-").close()
+            }
+        }
+        partial("bytes 20-20/21").open(url, "bytes=20-").use {
+            assertEquals(1L, HttpMedia.responseBytes(it))
+        }
+        assertThrows(IOException::class.java) {
+            partial("bytes 0-1/21", byteArrayOf(1, 2)).open(url, "bytes=0-0").close()
+        }
+        partial("bytes 0-0/21").open(url, "bytes=0-0").use {
+            assertEquals(1L, HttpMedia.responseBytes(it))
+        }
+    }
+
+    @Test
     fun redirectPolicyAndErrorClassification() {
         val attempted = mutableListOf<String>()
         val redirects = adapter { request ->
@@ -68,7 +95,9 @@ class HttpMediaTest {
             else {
                 assertEquals("bytes=20-", request.header("Range"))
                 assertEquals("\"version1\"", request.header("If-Range"))
-                response(request, 206, byteArrayOf(5)).build()
+                response(request, 206, byteArrayOf(5))
+                    .header("Content-Range", "bytes 20-20/21")
+                    .build()
             }
         }
         redirects.open(url, "bytes=20-", "\"version1\"").use { assertEquals(206, it.code) }
