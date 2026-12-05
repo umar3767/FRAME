@@ -103,24 +103,9 @@ class Engine(private val context: Context) {
                     val exit = process.waitFor()
                     if (exit != 0 && diagnostics != null) {
                         val reason = diagnostics.await()
-                        val resource =
-                            when {
-                                listOf(
-                                        "sign in",
-                                        "private video",
-                                        "members-only",
-                                        "http error 403",
-                                        "http error 429",
-                                        "not available in your country",
-                                    )
-                                    .any { it in reason } -> R.string.source_restricted
-                                listOf("video unavailable", "has been removed", "http error 404")
-                                    .any { it in reason } -> R.string.source_missing
-                                "timed out" in reason -> R.string.timeout
-                                "format" in reason && "not available" in reason ->
-                                    R.string.no_formats
-                                else -> R.string.formats_failed
-                            }
+                        val resource = extractorFailureResource(reason)
+                        // Log only the stable application error classification, never extractor output.
+                        android.util.Log.i("FrameSourceStatus", context.resources.getResourceEntryName(resource))
                         throw SourceUnavailable(resource, context)
                     }
                     check(exit == 0) { context.getString(R.string.engine_exit, binary, exit) }
@@ -408,5 +393,21 @@ class Engine(private val context: Context) {
             4096,
             20000,
         )
+    }
+}
+
+/** Classify extractor failures without exposing signed URLs or triggering access-control retries. */
+internal fun extractorFailureResource(diagnostic: String): Int {
+    val reason = diagnostic.lowercase(java.util.Locale.ROOT)
+    return when {
+        "http error 429" in reason || "too many requests" in reason -> R.string.source_rate_limited
+        listOf("sign in", "private video", "members-only", "http error 401",
+            "http error 403", "http error 451", "not available in your country",
+            "age-restricted", "login required").any { it in reason } -> R.string.source_restricted
+        listOf("video unavailable", "has been removed", "http error 404",
+            "http error 410").any { it in reason } -> R.string.source_missing
+        "timed out" in reason || "timeout" in reason -> R.string.timeout
+        "format" in reason && "not available" in reason -> R.string.no_formats
+        else -> R.string.formats_failed
     }
 }
