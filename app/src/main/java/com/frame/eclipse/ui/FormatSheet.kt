@@ -179,7 +179,7 @@ fun FormatSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(Modifier.size(92.dp, 80.dp).clip(RoundedCornerShape(14.dp))
+                        Box(Modifier.size(92.dp, 80.dp).clip(FrameShapes.control)
                             .background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
                             image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
@@ -225,19 +225,17 @@ fun FormatSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     row.forEach { h ->
                                         val active = quality == h
-                                        val selectedBrush = sandAccent()
                                         Column(Modifier.weight(1f).heightIn(min = 70.dp)
-                                            .clip(RoundedCornerShape(13.dp))
-                                            .then(if (active) Modifier.background(selectedBrush) else Modifier.background(colors.surfaceVariant))
+                                            .frameSurface(shape = FrameShapes.control, raised = active)
                                             .selectable(active, role = Role.RadioButton) { quality = h }
                                             .padding(vertical = 8.dp, horizontal = 2.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center) {
                                             Text("${h}p", fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                                color = if (active) colors.onPrimary else colors.onSurface)
+                                                color = Frame.colors.text)
                                             val tag = when (h) { 2160 -> "4K"; 1080 -> "Full HD"; 720 -> "HD"; 480 -> "SD"; else -> "" }
                                             if (tag.isNotEmpty()) Text(tag, fontSize = 12.sp,
-                                                color = if (active) colors.onPrimary else colors.onSurfaceVariant)
+                                                color = Frame.colors.muted)
                                         }
                                     }
                                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -271,7 +269,7 @@ fun FormatSheet(
                             Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics {
                                 contentDescription = app.getString(R.string.confirm_download)
                             },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = FrameShapes.control,
                     ) {
                         Text(app.getString(R.string.download) + if (estimate != null) " (≈ " + bytes(estimate) + ")" else "")
                     }
