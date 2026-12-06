@@ -49,6 +49,8 @@ fun VideoScreen(
     val activity = requireNotNull(androidx.activity.compose.LocalActivity.current)
     val app = activity.application as FrameApp
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
+    val controlDuration = if (reducedMotion) 0 else Motion.controls
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var restored by
         rememberSaveable(item.id) { mutableLongStateOf(Rules.resume(item.position, item.duration)) }
@@ -239,7 +241,7 @@ fun VideoScreen(
         gestureEpoch++
     }
     val file = remember(item.id) { app.media.file(item) }
-    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+    Box(Modifier.fillMaxSize().background(FrameDark.bg).clipToBounds()) {
         AndroidView(
             factory = {
                 PlayerView(it).apply {
@@ -366,11 +368,11 @@ fun VideoScreen(
             visible = visible && !locked,
             enter =
                 androidx.compose.animation.fadeIn(
-                    androidx.compose.animation.core.tween(Motion.controls, easing = easing)
+                    androidx.compose.animation.core.tween(controlDuration, easing = easing)
                 ),
             exit =
                 androidx.compose.animation.fadeOut(
-                    androidx.compose.animation.core.tween(Motion.controls, easing = easing)
+                    androidx.compose.animation.core.tween(controlDuration, easing = easing)
                 ),
         ) {
             Column(
@@ -453,10 +455,10 @@ fun VideoScreen(
             transitionSpec = {
                 androidx.compose.animation.ContentTransform(
                     androidx.compose.animation.fadeIn(
-                        androidx.compose.animation.core.tween(Motion.controls)
+                        androidx.compose.animation.core.tween(controlDuration, easing = easing)
                     ),
                     androidx.compose.animation.fadeOut(
-                        androidx.compose.animation.core.tween(Motion.controls)
+                        androidx.compose.animation.core.tween(controlDuration, easing = easing)
                     ),
                 )
             },
@@ -559,16 +561,16 @@ fun Choices(title: String, labels: List<String>, close: () -> Unit, choose: (Str
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = contentGutter)
         ) {
-            Heading(title)
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = FrameSpace.lg))
             labels.forEach { s ->
-                TextButton(
-                    onClick = {
-                        close()
-                        choose(s)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .frameSurface(shape = FrameShapes.control, hairline = false)
+                        .framePressable { close(); choose(s) }
+                        .padding(horizontal = FrameSpace.md),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(s)
+                    Text(s, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
