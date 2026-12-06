@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         var exportId by rememberSaveable { mutableStateOf<String?>(null) }
         var controller by remember { mutableStateOf<MediaController?>(null) }
         var audioId by remember { mutableStateOf<String?>(null) }
-        var playing by remember { mutableStateOf(false) }
+        var audioWantsPlayback by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val snack = remember { SnackbarHostState() }
         fun notify(s: String) {
@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
                 object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
                         audioId = player.currentMediaItem?.mediaId
-                        playing = player.isPlaying
+                        audioWantsPlayback = player.playWhenReady
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
                                 controller = c
                                 c.addListener(listener)
                                 audioId = c.currentMediaItem?.mediaId
-                                playing = c.isPlaying
+                                audioWantsPlayback = c.playWhenReady
                             }
                             .onFailure { notify(getString(R.string.audio_disconnected)) }
                 },
@@ -522,14 +522,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Action(
-                                        if (playing) Icons.Outlined.Pause
+                                        if (audioWantsPlayback) Icons.Outlined.Pause
                                         else Icons.Outlined.PlayArrow,
                                         getString(
-                                            if (playing) R.string.pause_playback else R.string.play
+                                            if (audioWantsPlayback) R.string.pause_playback else R.string.play
                                         ),
                                     ) {
                                         controller?.let {
-                                            if (it.isPlaying) it.pause() else it.play()
+                                            if (it.playWhenReady) it.pause() else it.play()
                                         }
                                     }
                                     Action(Icons.Outlined.Close, getString(R.string.close_audio)) {
