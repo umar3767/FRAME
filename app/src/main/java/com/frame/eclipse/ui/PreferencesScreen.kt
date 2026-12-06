@@ -339,6 +339,7 @@ fun PreferencesScreen(
                     context.getString(R.string.pick_folder),
                 ),
                 { sheet = "" },
+                selected = context.getString(if (state[Preferences.destination].isNullOrEmpty()) R.string.app_storage else R.string.pick_folder),
             ) {
                 if (it == context.getString(R.string.pick_folder)) picker.launch(null)
                 else scope.launch { app.prefs.set(Preferences.destination, "") }
@@ -348,6 +349,7 @@ fun PreferencesScreen(
                 context.getString(R.string.seek_step),
                 listOf("5", "10", "15", "30"),
                 { sheet = "" },
+                selected = (state[Preferences.seek] ?: 10).toString(),
             ) {
                 scope.launch { app.prefs.set(Preferences.seek, it.toInt()) }
             }
@@ -356,6 +358,7 @@ fun PreferencesScreen(
                 context.getString(R.string.hold_speed),
                 listOf("1.5", "2.0", "2.5", "3.0"),
                 { sheet = "" },
+                selected = (state[Preferences.hold] ?: 2f).toString(),
             ) {
                 scope.launch { app.prefs.set(Preferences.hold, it.toFloat()) }
             }
