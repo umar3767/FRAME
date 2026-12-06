@@ -47,10 +47,12 @@ class DeviceFlowTest {
         val target = device.wait(Until.findObject(selector), 12000)
         if (target != null) return target
         // Evidence is restricted to this instrumented test environment and fixture media.
-        val descriptions = device.findObjects(By.descMatches(java.util.regex.Pattern.compile(".+")))
-            .mapNotNull { it.contentDescription }.distinct()
-        android.util.Log.i("FrameLifecycle", "Visible control labels: " + descriptions.joinToString().take(2000))
-        error("Control unavailable: $selector; visible controls: " + descriptions.joinToString().take(1500))
+        val descriptions = runCatching {
+            device.findObjects(By.desc(java.util.regex.Pattern.compile(".+")))
+                .mapNotNull { it.contentDescription }.distinct().joinToString().take(1500)
+        }.getOrDefault("Accessibility diagnostics unavailable")
+        android.util.Log.i("FrameLifecycle", "Visible control labels: $descriptions")
+        error("Control unavailable: $selector; visible controls: $descriptions")
     }
 
     private fun press(label: String) = find(By.desc(label)).click()
