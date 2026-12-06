@@ -31,7 +31,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val close by rememberUpdatedState(onDismiss)
-    val fraction = remember { Animatable(1f) }
+    val reducedMotion = rememberReducedMotion()
+    val scrim = Frame.colors.scrim
+    val fraction = remember { Animatable(if (reducedMotion) 0f else 1f) }
     val scope = rememberCoroutineScope()
     var height by remember { mutableIntStateOf(1) }
     var dragged by remember { mutableFloatStateOf(0f) }
@@ -43,11 +45,15 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
             scope.launch {
                 fraction.snapTo(start)
                 dragged = 0f
-                fraction.animateTo(if (dismiss) 1f else 0f, tween(Motion.sheet, easing = easing))
+                if (reducedMotion) fraction.snapTo(if (dismiss) 1f else 0f)
+                else fraction.animateTo(if (dismiss) 1f else 0f, tween(Motion.sheet, easing = easing))
                 if (dismiss) close()
             }
     }
-    LaunchedEffect(Unit) { fraction.animateTo(0f, tween(Motion.sheet, easing = easing)) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) fraction.snapTo(0f)
+        else fraction.animateTo(0f, tween(Motion.sheet, easing = easing))
+    }
     Dialog(
         onDismissRequest = { settle(true) },
         properties =
@@ -59,8 +65,8 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
             val dismissLabel = stringResource(com.frame.eclipse.R.string.close_panel)
             Box(
                 Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = .28f * (1f - fraction.value) }
-                    .background(Color.Black)
+                    .graphicsLayer { alpha = 1f - fraction.value }
+                    .background(scrim)
                     .semantics { contentDescription = dismissLabel }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -85,7 +91,7 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
                                 true
                             }
                         },
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = FrameShapes.sheet,
                 color = colors.surface,
                 contentColor = colors.onSurface,
             ) {
@@ -107,7 +113,7 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
                         Box(
                             Modifier.size(39.dp, 4.dp)
                                 .background(
-                                    colors.onSurfaceVariant.copy(alpha = .45f),
+                                    Frame.colors.line,
                                     RoundedCornerShape(2.dp),
                                 )
                         )
