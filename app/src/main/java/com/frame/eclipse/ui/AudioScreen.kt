@@ -261,6 +261,7 @@ fun AudioScreen(
                 context.getString(R.string.speed),
                 listOf("0.5×", "0.75×", "1.0×", "1.25×", "1.5×", "2.0×", "3.0×"),
                 { sheet = "more" },
+                selected = controller.playbackParameters.speed.toString() + "×",
             ) {
                 controller.setPlaybackSpeed(it.removeSuffix("×").toFloat())
             }
@@ -300,7 +301,7 @@ fun AudioScreen(
                 (0 until controller.mediaItemCount).map { i ->
                     (i + 1).toString() + ". " + controller.getMediaItemAt(i).mediaMetadata.title
                 }
-            Choices(context.getString(R.string.queue), queue, { sheet = "more" }) { s ->
+            Choices(context.getString(R.string.queue), queue, { sheet = "more" }, selected = queue.getOrNull(controller.currentMediaItemIndex)) { s ->
                 controller.seekToDefaultPosition(queue.indexOf(s))
                 controller.play()
             }
