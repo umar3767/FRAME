@@ -99,7 +99,7 @@ fun PreferencesScreen(
                 context.getString(R.string.storage) -> context.getString(R.string.sand_storage)
                 context.getString(R.string.player) -> context.getString(R.string.sand_playback)
                 else -> section.ifEmpty { context.getString(R.string.settings) }
-            }, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+            }, style = MaterialTheme.typography.headlineMedium)
         }
         Spacer(Modifier.height(16.dp))
         when (section) {
@@ -114,9 +114,7 @@ fun PreferencesScreen(
                     )
                     .forEach { (title, icon) ->
                         val name = context.getString(title)
-                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                            .background(sandPanel())
-                            .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(18.dp))
+                        Box(Modifier.fillMaxWidth().frameSurface()
                             .padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { section = name },
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -172,10 +170,8 @@ fun PreferencesScreen(
                     listOf("system" to R.string.system_theme, "dark" to R.string.dark_theme, "light" to R.string.light_theme)
                         .forEach { (key, label) ->
                             val active = mode == key
-                            val accent = sandAccent()
-                            val ink = if (active) colors.onPrimary else colors.onSurface
-                            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
-                                .then(if (active) Modifier.background(accent) else Modifier.background(colors.surface))
+                            val ink = colors.onSurface
+                            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).frameSurface(shape = FrameShapes.control, raised = active)
                                 .selectable(active, role = Role.RadioButton) { scope.launch { app.prefs.set(Preferences.theme, key) } }
                                 .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(active, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = ink, unselectedColor = colors.onSurfaceVariant))
@@ -220,7 +216,7 @@ fun PreferencesScreen(
                         }
                         notify(context.getString(R.string.cache_cleared))
                     }
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(20.dp)) {
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = FrameShapes.control) {
                     Text(context.getString(R.string.clear_cache))
                 }
                 Spacer(Modifier.height(20.dp))
@@ -242,7 +238,7 @@ fun PreferencesScreen(
                 Button(
                     enabled = !checking,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = FrameShapes.control,
                     onClick = {
                         checking = true
                         scope.launch {
@@ -368,21 +364,19 @@ fun PreferencesScreen(
 
 @Composable
 private fun SandSectionLabel(label: String) {
-    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+    Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
         modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
 }
 
 @Composable
 private fun SandPreferenceCard(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surface)
-        .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(20.dp))
+    Column(Modifier.fillMaxWidth().frameSurface()
         .padding(16.dp), content = content)
 }
 
 @Composable
 private fun SandDetailRow(title: String, value: String, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(RoundedCornerShape(18.dp)).background(sandPanel())
-        .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(18.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).frameSurface()
         .clickable(onClick = click).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -403,17 +397,18 @@ private fun SandStorageRow(title: String, value: String) {
 
 @Composable
 private fun SandThemePreview(modifier: Modifier, dark: Boolean) {
-    val background = if (dark) Color(0xff161616) else Color(0xfff3eae1)
-    val foreground = if (dark) Color(0xfff2f0ec) else Color(0xff211b16)
-    val panel = if (dark) Color(0xff252422) else Color(0xffe6d8cb)
-    val accent = if (dark) Color(0xffb9a58c) else Color(0xff39291f)
-    Column(modifier.height(170.dp).clip(RoundedCornerShape(16.dp)).background(background).padding(12.dp),
+    val palette = if (dark) FrameDark else FrameLight
+    val background = palette.bg
+    val foreground = palette.text
+    val panel = palette.raised
+    val accent = palette.ink
+    Column(modifier.height(170.dp).clip(FrameShapes.card).background(background).padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Text("FRAME", fontSize = 20.sp, color = foreground, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(18.dp))
         Box(Modifier.fillMaxWidth().height(40.dp).background(panel, RoundedCornerShape(12.dp)))
         Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth().height(32.dp).background(accent, RoundedCornerShape(13.dp)))
+        Box(Modifier.fillMaxWidth().height(32.dp).background(accent, FrameShapes.control))
     }
 }
