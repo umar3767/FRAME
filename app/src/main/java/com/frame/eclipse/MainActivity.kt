@@ -354,8 +354,8 @@ class MainActivity : ComponentActivity() {
             }
             SideEffect {
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                bars.isAppearanceLightStatusBars = !dark && route !in listOf("video", "audio")
-                bars.isAppearanceLightNavigationBars = !dark && route !in listOf("video", "audio")
+                bars.isAppearanceLightStatusBars = !dark && route != "video"
+                bars.isAppearanceLightNavigationBars = !dark && route != "video"
             }
             Surface(
                 Modifier.fillMaxSize(),
@@ -364,7 +364,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(
                     Modifier.fillMaxSize()
-                        .background(if (route == "audio") sandAudioBackground() else sandBackground())
+                        .background(colors.background)
                         .then(if (route == "video") Modifier else Modifier.safeDrawingPadding())
                 ) {
                     Column(Modifier.fillMaxSize()) {
@@ -492,8 +492,7 @@ class MainActivity : ComponentActivity() {
                         if (route !in listOf("audio", "video")) {
                             if (audio != null && (route.isEmpty() || route == "history"))
                                 Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter)
-                                    .clip(RoundedCornerShape(20.dp)).background(colors.surface)
-                                    .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(20.dp))) {
+                                    .frameSurface()) {
                                 val miniPosition by produceState(0L, audio.id, controller) {
                                     while (true) {
                                         value = controller?.currentPosition ?: 0L
@@ -532,27 +531,26 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(2.dp)) {
-                                    Box(Modifier.fillMaxWidth((miniPosition.toFloat() / audio.duration.coerceAtLeast(1)).coerceIn(0f, 1f)).fillMaxHeight().background(colors.primary))
+                                    Box(Modifier.fillMaxWidth((miniPosition.toFloat() / audio.duration.coerceAtLeast(1)).coerceIn(0f, 1f)).fillMaxHeight().background(com.frame.eclipse.ui.Frame.colors.clay))
                                 }
                             }
                             if (route.isEmpty() || route == "history") {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = contentGutter, vertical = 8.dp)
-                                        .height(64.dp).clip(RoundedCornerShape(24.dp))
-                                        .background(colors.surface).padding(8.dp).selectableGroup(),
+                                        .height(64.dp).frameSurface().padding(8.dp).selectableGroup(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     listOf(Icons.Outlined.Home, Icons.Outlined.FolderOpen, Icons.Outlined.FileDownload)
                                         .forEachIndexed { i, icon ->
                                             val active = tab == i
-                                            Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
-                                                .then(if (active) Modifier.background(sandAccent()) else Modifier)
+                                            Box(Modifier.weight(1f).height(48.dp).clip(FrameShapes.control)
+                                                .then(if (active) Modifier.background(com.frame.eclipse.ui.Frame.colors.raised) else Modifier)
                                                 .selectable(active, role = Role.Tab) { route = ""; tab = i },
                                                 contentAlignment = Alignment.Center) {
                                                 Icon(icon, listOf(getString(R.string.home), getString(R.string.library),
                                                     getString(R.string.downloads))[i],
-                                                    tint = if (active) colors.onPrimary else colors.onSurface,
+                                                    tint = colors.onSurface,
                                                     modifier = Modifier.size(24.dp))
                                             }
                                         }
