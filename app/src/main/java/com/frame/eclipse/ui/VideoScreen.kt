@@ -565,23 +565,29 @@ fun VideoScreen(
 @Composable
 fun Choices(title: String, labels: List<String>, close: () -> Unit, selected: String? = null, choose: (String) -> Unit) {
     EclipseSheet(onDismiss = close) {
-        Column(
-            Modifier.fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = contentGutter)
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = FrameSpace.lg))
-            labels.forEach { s ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .frameSurface(shape = FrameShapes.control, hairline = false)
-                        .framePressable { close(); choose(s) }
-                        .padding(horizontal = FrameSpace.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(s, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    if (s == selected) Icon(Icons.Outlined.Check, null, tint = Frame.colors.ink)
-                }
+        ChoiceRows(title, labels, selected) { close(); choose(it) }
+    }
+}
+
+/** The same rows can be hosted by a persistent dialog for nested audio menus. */
+@Composable
+internal fun ChoiceRows(title: String, labels: List<String>, selected: String? = null, choose: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = contentGutter)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = FrameSpace.lg))
+        labels.forEach { s ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .frameSurface(shape = FrameShapes.control, hairline = false)
+                    .framePressable { choose(s) }
+                    .padding(horizontal = FrameSpace.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(s, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (s == selected) Icon(Icons.Outlined.Check, null, tint = Frame.colors.ink)
             }
         }
     }
