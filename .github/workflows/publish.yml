@@ -1,0 +1,73 @@
+name: Publish verified FRAME APK
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful signed candidate workflow run ID
+        required: true
+        type: string
+      phone_result:
+        description: Owner device model, Android version and install/upgrade result
+        required: true
+        type: string
+      accepted:
+        description: G0–G5 passed for this exact candidate, including the owner phone
+        required: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref_type == 'tag' && inputs.accepted
+    runs-on: ubuntu-24.04
+    environment: frame-release
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.candidate_run }}
+      PHONE_RESULT: ${{ inputs.phone_result }}
+      EXPECTED_CERT: ${{ vars.FRAME_CERT_SHA256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Verify the tag and originating workflow
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && -n "$PHONE_RESULT" ]]
+          version=$(sed -n 's/^ *versionName = "\([^"]*\)"/\1/p' app/build.gradle.kts)
+          test "$GITHUB_REF_NAME" = "v$version"
+          git merge-base --is-ancestor HEAD origin/main
+          revision=$(git rev-parse HEAD)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/candidate.json"
+          jq -e --arg rev "$revision" '.conclusion=="success" and .event=="workflow_dispatch" and .path==".github/workflows/release.yml" and .head_sha==$rev' "$RUNNER_TEMP/candidate.json"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FRAME-signed-candidate
+          path: candidate
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: "build-tools;35.0.0"
+      - name: Recheck and publish the owner-tested bytes
+        run: |
+          set -euo pipefail
+          filename="FRAME-$GITHUB_REF_NAME-universal.apk"
+          (cd candidate && sha256sum --check SHA256SUMS.txt)
+          tools/verify-apk.sh "candidate/$filename" com.frame.eclipse verified
+          cmp verified/SHA256SUMS.txt candidate/SHA256SUMS.txt
+          digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' verified/signature.txt)
+          [[ "$EXPECTED_CERT" =~ ^[0-9a-fA-F]{64}$ ]]
+          test "$digest" = "${EXPECTED_CERT,,}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            mkdir existing
+            gh release download "$GITHUB_REF_NAME" -D existing -p "$filename" -p SHA256SUMS.txt
+            cmp verified/SHA256SUMS.txt existing/SHA256SUMS.txt
+            (cd existing && sha256sum --check SHA256SUMS.txt)
+            exit 0
+          fi
+          printf 'Проверка на телефоне владельца\n\n%s\n\nСборка и подпись\n\n%s/%s/actions/runs/%s\n\nSHA-256 сертификата\n\n%s\n' "$PHONE_RESULT" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RUN_ID" "$digest" > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "FRAME $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" "candidate/$filename" verified/SHA256SUMS.txt verified/signature.txt

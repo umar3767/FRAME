@@ -1,0 +1,452 @@
+package com.frame.eclipse
+
+import android.Manifest
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import androidx.activity.compose.setContent
+import androidx.core.view.descendants
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.*
+import com.frame.eclipse.acquisition.Choice
+import com.frame.eclipse.acquisition.Source
+import com.frame.eclipse.data.*
+import com.frame.eclipse.ui.Eclipse
+import com.frame.eclipse.ui.FormatSheet
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DeviceFlowTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as FrameApp
+    private val device = UiDevice.getInstance(instrumentation)
+
+    private var previousIdle = 0L
+
+    @org.junit.Before
+    fun observeTransientControls() {
+        val config = Configurator.getInstance()
+        previousIdle = config.waitForIdleTimeout
+        config.waitForIdleTimeout = 200L
+    }
+
+    @org.junit.After
+    fun restoreUiTimeout() {
+        Configurator.getInstance().waitForIdleTimeout = previousIdle
+    }
+
+    private fun find(selector: BySelector): UiObject2 =
+        requireNotNull(device.wait(Until.findObject(selector), 12000)) {
+            "Control unavailable: $selector"
+        }
+
+    private fun press(label: String) = find(By.desc(label)).click()
+
+    private fun scrollToAction(description: String) {
+        val selector = By.desc(description)
+        // First let asynchronous MediaSession/Compose navigation expose the actual control.
+        device.wait(Until.findObject(selector), 2500)?.let {
+            it.click()
+            return
+        }
+        // A scroll container is optional when the entire screen fits in the viewport.
+        // Wait for it instead of querying a stale tree during the player transition.
+        if (device.wait(Until.hasObject(By.scrollable(true)), 5000) == true &&
+            !device.hasObject(selector)
+        ) {
+            try {
+                UiScrollable(UiSelector().scrollable(true))
+                    .scrollIntoView(UiSelector().description(description))
+            } catch (_: UiObjectNotFoundException) {
+                // Layout may have changed after the lookup; still require the real action below.
+            }
+        }
+        press(description)
+    }
+
+    private fun label(text: String) = find(By.textContains(text))
+
+    private fun capture(name: String) {
+        device.waitForIdle()
+        val dir = File(app.getExternalFilesDir(null), "qa").apply { mkdirs() }
+        val shot = instrumentation.uiAutomation.takeScreenshot()
+        File(dir, "$name.png").outputStream().use {
+            check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        shot.recycle()
+        device.executeShellCommand("mkdir -p /sdcard/Download/frame-qa")
+        device.executeShellCommand("cp ${dir.path}/$name.png /sdcard/Download/frame-qa/$name.png")
+    }
+
+    private suspend fun importFixture(asset: String, title: String): Media {
+        val id = UUID.randomUUID().toString()
+        val tmp = File(app.media.staging(id), "source")
+        instrumentation.context.assets.open(asset).use { input ->
+            tmp.outputStream().use { input.copyTo(it) }
+        }
+        return app.media.publish(id, title, tmp)
+    }
+
+    @Test
+    fun formatSheetUsesActualFixtureTracksAndSubmitsOnce(): Unit = runBlocking {
+        val media = importFixture("owned.mp4", "Проверка формата")
+        val records = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int?>>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            val stream = app.engine.probe(app.media.file(media)).getJSONArray("streams")
+            val tracks = (0 until stream.length()).map { stream.getJSONObject(it) }
+            val height = tracks.single { it.getString("codec_type") == "video" }.getInt("height")
+            val source =
+                Source(
+                    "https://fixture.invalid/owned.mp4",
+                    media.title,
+                    media.duration,
+                    listOf(Choice(height, "owned", media.bytes)),
+                    tracks.any { it.getString("codec_type") == "audio" },
+                )
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Eclipse(true) {
+                        FormatSheet(app, source.url, {}, resolve = { listOf(source) }) {
+                            chosen,
+                            selected ->
+                            records.add(chosen.single().title to selected)
+                        }
+                    }
+                }
+            }
+            label(media.title)
+            find(By.text("${height}p"))
+            capture("format-mp4-fixture")
+            find(By.text("Аудио (MP3)")).click()
+            label("размер после обработки")
+            assertFalse(device.hasObject(By.text("${height}p")))
+            capture("format-mp3-fixture")
+            val submit = find(By.desc("Подтвердить загрузку"))
+            val center = submit.visibleCenter
+            submit.click()
+            instrumentation.waitForIdleSync()
+            // Tap the same target again, including when a disabled control consumes the gesture.
+            device.click(center.x, center.y)
+            instrumentation.waitForIdleSync()
+            assertEquals(listOf(media.title to null), records.toList())
+        } finally {
+            scenario.close()
+            app.media.delete(media)
+        }
+    }
+
+    @Test
+    fun coldAndWarmShareRetainEditableInput() {
+        fun send(value: String) =
+            android.content
+                .Intent(app, MainActivity::class.java)
+                .setAction(android.content.Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, value)
+        val initial = "неверная ссылка"
+        val incoming = "две ссылки через пробел"
+        val scenario = ActivityScenario.launch<MainActivity>(send(initial))
+        try {
+            label("Введите одну полную ссылку HTTPS")
+            assertEquals(initial, find(By.clazz("android.widget.EditText")).text)
+            fun offerReplacement() {
+                scenario.onActivity { it.startActivity(send(incoming)) }
+                label("Заменить текущую ссылку?")
+            }
+            offerReplacement()
+            find(By.text("Отмена")).click()
+            assertEquals(initial, find(By.clazz("android.widget.EditText")).text)
+            offerReplacement()
+            find(By.text("Заменить")).click()
+            label("Введите одну полную ссылку HTTPS")
+            assertEquals(incoming, find(By.clazz("android.widget.EditText")).text)
+            scenario.recreate()
+            assertEquals(incoming, find(By.clazz("android.widget.EditText")).text)
+            assertFalse(device.hasObject(By.text("Заменить текущую ссылку?")))
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun measureTwentyTabTransitions() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val dir = "/sdcard/Download/frame-qa"
+        try {
+            press("Медиатека")
+            find(By.desc("Поиск"))
+            device.executeShellCommand("mkdir -p $dir")
+            repeat(10) { index ->
+                device.executeShellCommand("dumpsys gfxinfo ${app.packageName} reset")
+                press("Загрузки")
+                label("Активные")
+                device.waitForIdle()
+                press("Медиатека")
+                find(By.desc("Поиск"))
+                device.waitForIdle()
+                val stats =
+                    device.executeShellCommand("dumpsys gfxinfo ${app.packageName} framestats")
+                assertTrue("Missing HWUI frame samples", stats.contains("FrameCompleted"))
+                val file = File(app.getExternalFilesDir(null), "frames-$index.txt")
+                file.writeText(stats)
+                device.executeShellCommand("cp ${file.path} $dir/${file.name}")
+            }
+            // The recording is a separate replay so encoders cannot skew the frame samples.
+            val recording =
+                instrumentation.uiAutomation.executeShellCommand(
+                    "screenrecord --size 384x832 --bit-rate 1500000 --time-limit 8 $dir/navigation.mp4"
+                )
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(recording).use { output ->
+                repeat(2) {
+                    press("Главная")
+                    label("Продолжить просмотр")
+                    press("Загрузки")
+                    label("Активные")
+                    press("Медиатека")
+                    find(By.desc("Поиск"))
+                }
+                output.readBytes()
+            }
+            val fileSize =
+                device.executeShellCommand("stat -c %s $dir/navigation.mp4").trim().toLong()
+            assertTrue("Empty transition recording", fileSize > 1024)
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun videoPausesAndRequiresExplicitResume(): Unit = runBlocking {
+        val dao = app.db.catalog()
+        val video = importFixture("visual.mp4", "Цвет и движение")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            press("Медиатека")
+            label("Цвет и движение").click()
+            find(By.desc("Блокировать")).click()
+            find(By.desc("Разблокировать")).click()
+            capture("video")
+            lateinit var player: Player
+            var task = -1
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView as ViewGroup
+                player =
+                    requireNotNull(root.descendants.filterIsInstance<PlayerView>().first().player)
+                task = activity.taskId
+            }
+            suspend fun waitForPlayback() =
+                withTimeout(12000) {
+                    while (!withContext(Dispatchers.Main) { player.isPlaying }) delay(50)
+                }
+            suspend fun checkPaused(reason: String): Long {
+                val paused = withTimeoutOrNull(1000) {
+                    while (withContext(Dispatchers.Main) { player.playWhenReady }) delay(25)
+                    true
+                } ?: false
+                assertTrue("$reason: playWhenReady remained true after 1 second", paused)
+                val position = withContext(Dispatchers.Main) { player.currentPosition }
+                delay(1500)
+                withContext(Dispatchers.Main) {
+                    assertFalse("$reason: video is still playing", player.isPlaying)
+                    assertEquals("$reason: position advanced while paused", position, player.currentPosition)
+                }
+                android.util.Log.i("FrameLifecycle", "$reason: video paused at ${position}ms")
+                return position
+            }
+            waitForPlayback()
+            device.sleep()
+            // Input injection can return before Android actually changes its display state.
+            // Require the real state transition, then keep the original one-second pause target.
+            val power = app.getSystemService(android.os.PowerManager::class.java)
+            withTimeout(5000) { while (power.isInteractive) delay(25) }
+            val afterLock = checkPaused("screen off")
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            val keyguard = app.getSystemService(android.app.KeyguardManager::class.java)
+            withTimeout(5000) {
+                while (!power.isInteractive || keyguard.isKeyguardLocked) delay(25)
+            }
+            find(By.desc("Воспроизвести"))
+            assertEquals(afterLock, checkPaused("after unlock"))
+            press("Воспроизвести")
+            waitForPlayback()
+            withTimeout(10000) {
+                while (
+                    withContext(Dispatchers.Main) { player.currentPosition } < afterLock + 1000
+                ) delay(100)
+            }
+            assertTrue("Home input failed", device.pressHome())
+            withTimeout(5000) { while (device.currentPackageName == app.packageName) delay(25) }
+            val stopped = checkPaused("background")
+            withTimeout(5000) {
+                while (
+                    kotlin.math.abs(requireNotNull(dao.find(video.id)).position - stopped) > 200
+                ) delay(100)
+            }
+            val manager = app.getSystemService(android.app.ActivityManager::class.java)
+            manager.appTasks.first { it.taskInfo.id == task }.moveToFront()
+            find(By.desc("Воспроизвести"))
+            assertEquals(stopped, checkPaused("after returning to app"))
+            // An activity can lose resumed state without receiving a screen-off broadcast.
+            press("Воспроизвести")
+            waitForPlayback()
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            val afterPause = checkPaused("activity onPause")
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            assertEquals(afterPause, checkPaused("activity onResume"))
+        } catch (error: Throwable) {
+            runCatching { capture("video-failure") }
+            throw error
+        } finally {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            scenario.close()
+            app.media.delete(video)
+        }
+    }
+
+    @Test
+    fun videoSurvivesLandscapeAndRestoresPortrait(): Unit = runBlocking {
+        val video = importFixture("visual.mp4", "Проверка поворота")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            press("Медиатека")
+            label(video.title).click()
+            press("Пауза")
+            find(By.desc("Воспроизвести"))
+            device.setOrientationLeft()
+            withTimeout(10000) { while (device.displayWidth <= device.displayHeight) delay(100) }
+            label(video.title)
+            find(By.desc("Воспроизвести"))
+            capture("video-landscape")
+            device.setOrientationNatural()
+            withTimeout(10000) { while (device.displayWidth >= device.displayHeight) delay(100) }
+            label(video.title)
+            find(By.desc("Воспроизвести"))
+            capture("video-portrait")
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+            scenario.close()
+            app.media.delete(video)
+        }
+    }
+
+    @Test
+    fun homeAndLibraryAtFourWidthsWithLargeText(): Unit = runBlocking {
+        val previousSize =
+            device
+                .executeShellCommand("wm size")
+                .lineSequence()
+                .firstOrNull { it.startsWith("Override size: ") }
+                ?.substringAfter(": ")
+                ?.trim() ?: "reset"
+        val previousDensity =
+            device
+                .executeShellCommand("wm density")
+                .lineSequence()
+                .firstOrNull { it.startsWith("Override density: ") }
+                ?.substringAfter(": ")
+                ?.trim() ?: "reset"
+        val previousScale = device.executeShellCommand("settings get system font_scale").trim()
+        val video = importFixture("visual.mp4", "Цвет и движение")
+        app.db.catalog().position(video.id, 2500, System.currentTimeMillis())
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            device.executeShellCommand("wm density 320")
+            device.executeShellCommand("settings put system font_scale 1.3")
+            for (width in listOf(320, 360, 393, 430)) {
+                device.executeShellCommand("wm size ${width * 2}x1600")
+                withTimeout(12000) {
+                    while (
+                        device.displayWidth != width * 2 ||
+                            app.resources.configuration.fontScale != 1.3f
+                    ) delay(100)
+                }
+                label("Продолжить просмотр")
+                capture("home-${width}dp-font130")
+                press("Медиатека")
+                label(video.title)
+                capture("library-${width}dp-font130")
+                press("Главная")
+            }
+        } finally {
+            scenario.close()
+            device.executeShellCommand("wm size $previousSize")
+            device.executeShellCommand("wm density $previousDensity")
+            if (previousScale == "null")
+                device.executeShellCommand("settings delete system font_scale")
+            else device.executeShellCommand("settings put system font_scale $previousScale")
+            app.media.delete(video)
+        }
+    }
+
+    @Test
+    fun libraryPlaybackAndScreens(): Unit = runBlocking {
+        val dao = app.db.catalog()
+        val video = importFixture("visual.mp4", "Цвет и движение")
+        val audio = importFixture("tone.mp3", "Контрольный тон")
+        dao.position(video.id, 2500, System.currentTimeMillis())
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            instrumentation.uiAutomation.grantRuntimePermission(
+                app.packageName,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            label("Продолжить просмотр")
+            capture("home")
+            press("Медиатека")
+            label("Цвет и движение")
+            capture("library")
+            press("Поиск")
+            val search = find(By.clazz("android.widget.EditText"))
+            search.text = "XYZ123"
+            label("Ничего не найдено")
+            press("Поиск")
+            label("Контрольный тон").click()
+            // The audio player's top action establishes that navigation actually completed.
+            find(By.desc("Свернуть плеер"))
+            scrollToAction("Таймер сна")
+            label("Выключить").click()
+            capture("audio")
+            scrollToAction("Свернуть плеер")
+            find(By.desc("Закрыть аудио"))
+            capture("mini")
+            press("Главная")
+            press("Настройки")
+            label("Внешний вид").click()
+            label("Светлая").click()
+            device.pressBack()
+            device.pressBack()
+            label("Продолжить просмотр")
+            capture("home-light")
+            press("Загрузки")
+            label("Активные")
+            capture("downloads")
+            press("Главная")
+            press("Настройки")
+            capture("settings")
+            device.pressBack()
+        } catch (error: Throwable) {
+            runCatching { capture("failure") }
+            throw error
+        } finally {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            scenario.close()
+            app.prefs.set(Preferences.theme, "system")
+            app.media.delete(video)
+            app.media.delete(audio)
+        }
+    }
+}

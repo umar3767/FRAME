@@ -1,0 +1,300 @@
+package com.frame.eclipse.data
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import androidx.room.withTransaction
+import com.frame.eclipse.R
+import com.frame.eclipse.domain.Rules
+import java.io.File
+import java.io.InputStream
+import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+class MediaRepository(private val context: Context, private val db: FrameDb) {
+    private val root
+        get() = File(context.filesDir, "media").apply { mkdirs() }
+
+    val stage
+        get() = File(context.filesDir, "staging").apply { mkdirs() }
+
+    private val publicationLock = Mutex()
+    private val dao = db.catalog()
+
+    fun file(item: Media) = File(root, item.fileName)
+
+    fun playbackItem(item: Media): androidx.media3.common.MediaItem =
+        androidx.media3.common.MediaItem.Builder()
+            .setMediaId(item.id)
+            .setUri(Uri.fromFile(file(item)))
+            .setMediaMetadata(
+                androidx.media3.common.MediaMetadata.Builder().setTitle(item.title).build()
+            )
+            .build()
+
+    fun share(item: Media): Uri =
+        FileProvider.getUriForFile(context, context.packageName + ".files", file(item))
+
+    fun staging(id: String) = File(stage, UUID.fromString(id).toString()).apply { mkdirs() }
+
+    suspend fun stream(
+        input: InputStream,
+        file: File,
+        expected: Long?,
+        append: Boolean = false,
+        report: suspend (Long) -> Unit = {},
+    ) {
+        require(expected == null || Rules.roomFor(file.parentFile!!.usableSpace, expected, 1)) {
+            context.getString(R.string.no_space)
+        }
+        java.io.FileOutputStream(file, append).buffered().use { dest ->
+            val block = ByteArray(64 * 1024)
+            var total = 0L
+            var nextCheck = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val size = input.read(block)
+                if (size < 0) break
+                if (total >= nextCheck) {
+                    check(Rules.roomFor(file.parentFile!!.usableSpace, block.size.toLong(), 1)) {
+                        context.getString(R.string.no_space)
+                    }
+                    nextCheck = total + 1024 * 1024
+                }
+                dest.write(block, 0, size)
+                total += size
+                report(total)
+            }
+            check(total > 0 && (expected == null || expected == total)) {
+                context.getString(R.string.incomplete_file)
+            }
+        }
+    }
+
+    suspend fun import(uri: Uri): Media =
+        withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            var title = "FRAME"
+            var bytes: Long? = null
+            resolver
+                .query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )
+                ?.use {
+                    if (it.moveToFirst()) {
+                        title = it.getString(0) ?: title
+                        if (!it.isNull(1)) bytes = it.getLong(1).takeIf { n -> n >= 0 }
+                    }
+                }
+            val id = UUID.randomUUID().toString()
+            val temp = File(staging(id), "import")
+            try {
+                requireNotNull(resolver.openInputStream(uri)).use { stream(it, temp, bytes) }
+                publish(id, title, temp)
+            } finally {
+                withContext(NonCancellable) {
+                    if (dao.pending(id) == null) temp.parentFile?.deleteRecursively()
+                }
+            }
+        }
+
+    suspend fun publish(
+        id: String,
+        title: String,
+        temp: File,
+        source: String? = null,
+        destination: String? = null,
+    ): Media =
+        withContext(Dispatchers.IO) {
+            publicationLock.withLock {
+                dao.find(id)?.let {
+                    return@withContext it
+                }
+                dao.pending(id)?.let {
+                    return@withContext finish(it)
+                }
+            }
+            val reader = MediaMetadataRetriever()
+            val info =
+                try {
+                    reader.setDataSource(temp.path)
+                    val duration =
+                        reader
+                            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull() ?: 0
+                    val mime =
+                        reader
+                            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                            .orEmpty()
+                    val video =
+                        reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) ==
+                            "yes"
+                    val audio =
+                        reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) ==
+                            "yes"
+                    check(duration > 0 && (video || audio) && temp.length() > 0) {
+                        context.getString(R.string.invalid_media)
+                    }
+                    val ext =
+                        when {
+                            mime == "audio/mpeg" -> "mp3"
+                            mime.endsWith("/mp4") -> if (video) "mp4" else "m4a"
+                            else ->
+                                android.webkit.MimeTypeMap.getSingleton()
+                                    .getExtensionFromMimeType(mime) ?: "media"
+                        }
+                    Media(
+                        id,
+                        Rules.title(title),
+                        "$id.$ext",
+                        if (!video && mime == "video/mp4") "audio/mp4" else mime,
+                        duration,
+                        temp.length(),
+                        reader
+                            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                            ?.toIntOrNull() ?: 0,
+                        System.currentTimeMillis(),
+                        sourceId = source,
+                    )
+                } finally {
+                    reader.release()
+                }
+            val entry = Publication(id, info, temp.name, destination)
+            publicationLock.withLock {
+                dao.find(id)?.let {
+                    return@withContext it
+                }
+                dao.pending(id)?.let {
+                    return@withContext finish(it)
+                }
+                dao.prepare(entry)
+                finish(entry)
+            }
+        }
+
+    suspend fun resumePublication(id: String): Boolean =
+        withContext(Dispatchers.IO) {
+            publicationLock.withLock {
+                val entry = dao.pending(id) ?: return@withLock false
+                replay(entry)
+                true
+            }
+        }
+
+    private suspend fun replay(entry: Publication) {
+        val id = entry.jobId
+        val owner = dao.job(id)
+        if (owner != null && dao.reclaimPublication(id) == 0) {
+            db.withTransaction {
+                if (dao.job(id)?.stage == Stage.CANCELLED && dao.find(id) == null) {
+                    val unpublished = file(entry.media)
+                    check(!unpublished.exists() || unpublished.delete())
+                    staging(id).deleteRecursively()
+                    dao.indexed(id)
+                }
+            }
+            return
+        }
+        finish(entry)
+    }
+
+    suspend fun recover() =
+        withContext(Dispatchers.IO) {
+            publicationLock.withLock {
+                for (entry in dao.pending()) {
+                    try {
+                        replay(entry)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        dao.job(entry.jobId)?.let {
+                            dao.stage(
+                                it.id,
+                                it.attempt,
+                                Stage.FAILED,
+                                context.getString(R.string.check_destination),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+    // Before indexing, each rename/copy can be replayed from this row after process death.
+    private suspend fun finish(entry: Publication): Media {
+        val item = entry.media
+        val target = file(item)
+        val staged = File(staging(entry.jobId), entry.stagedName)
+        if (!target.exists())
+            check(staged.renameTo(target)) { context.getString(R.string.save_failed) }
+        check(target.length() == item.bytes) { context.getString(R.string.size_failed) }
+        var saved = entry
+        if (entry.tree != null && !entry.copied) {
+            val tree = Uri.parse(entry.tree)
+            val parent =
+                DocumentsContract.buildDocumentUriUsingTree(
+                    tree,
+                    DocumentsContract.getTreeDocumentId(tree),
+                )
+            val name =
+                Rules.title(item.title).substringBeforeLast('.', Rules.title(item.title)) +
+                    "." +
+                    item.fileName.substringAfterLast('.')
+            val document =
+                entry.document?.let(Uri::parse)
+                    ?: requireNotNull(
+                        DocumentsContract.createDocument(
+                            context.contentResolver,
+                            parent,
+                            item.mime,
+                            name,
+                        )
+                    ) {
+                        context.getString(R.string.folder_inaccessible)
+                    }
+            saved = entry.copy(document = document.toString())
+            dao.update(saved)
+            val output = requireNotNull(context.contentResolver.openOutputStream(document, "wt"))
+            output.use { out -> target.inputStream().use { check(it.copyTo(out) == item.bytes) } }
+            saved = saved.copy(copied = true)
+            dao.update(saved)
+        }
+        val published = item.copy(exportedUri = saved.document)
+        db.withTransaction {
+            if (dao.find(item.id) == null) dao.add(published)
+            dao.complete(item.id)
+            dao.indexed(item.id)
+        }
+        return published
+    }
+
+    suspend fun delete(item: Media) =
+        withContext(Dispatchers.IO) {
+            val original = file(item)
+            if (original.exists())
+                check(original.delete()) { context.getString(R.string.delete_failed) }
+            dao.remove(item.id)
+        }
+
+    suspend fun export(item: Media, uri: Uri) =
+        withContext(Dispatchers.IO) {
+            val original = file(item)
+            check(original.isFile && original.length() == item.bytes) {
+                context.getString(R.string.file_unavailable)
+            }
+            val resolver = context.contentResolver
+            val empty = resolver.openInputStream(uri)?.use { it.read() < 0 } ?: false
+            require(empty) { context.getString(R.string.export_empty) }
+            requireNotNull(resolver.openOutputStream(uri, "wt")).use { out ->
+                original.inputStream().use { check(it.copyTo(out) == item.bytes) }
+            }
+        }
+}

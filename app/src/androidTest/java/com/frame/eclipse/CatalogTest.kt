@@ -1,0 +1,231 @@
+package com.frame.eclipse
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.frame.eclipse.data.*
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CatalogTest {
+    @Test
+    fun claimOnceAndCancellationWins() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val job = JobRow("job", "https://example.org/a", "Тест", "MP4", 180, null, 1)
+            dao.enqueue(listOf(job))
+            assertEquals(
+                1,
+                (1..8).map { async(Dispatchers.IO) { dao.claim(job.id) } }.awaitAll().sum(),
+            )
+            assertEquals(0, dao.stage(job.id, 1, Stage.VERIFYING))
+            assertEquals(1, dao.stage(job.id, 1, Stage.DOWNLOADING))
+            dao.canResume(job.id, 1, true)
+            assertEquals(1, dao.pause(job.id))
+            assertEquals(0, dao.stage(job.id, 1, Stage.PROCESSING))
+            dao.restart(job.id)
+            assertEquals(1, dao.claim(job.id))
+            assertEquals(0, dao.stage(job.id, 1, Stage.DOWNLOADING))
+            assertEquals(0, dao.interruptAttempt(job.id, 1))
+            assertEquals(1, dao.interruptAttempt(job.id, 2))
+            assertEquals(Stage.INTERRUPTED, dao.job(job.id)?.stage)
+            dao.restart(job.id)
+            assertEquals(1, dao.claim(job.id))
+            assertEquals(1, dao.cancel(job.id))
+            assertEquals(0, dao.stage(job.id, 1, Stage.COMPLETE))
+            assertEquals(Stage.CANCELLED, dao.job(job.id)?.stage)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun retriesAreBoundedAndPreviousAttemptsCannotChangeProgress() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val job = JobRow("retry", "https://example.org/media", "Сеть", "MP3", null, null, 1)
+            dao.enqueue(listOf(job))
+            for (attempt in 1..4) {
+                assertEquals(1, dao.claim(job.id))
+                val claimed = requireNotNull(dao.job(job.id))
+                assertEquals(attempt - 1, claimed.retries)
+                assertFalse(claimed.resumable)
+                assertEquals(0L, claimed.bytes)
+                assertNull(claimed.total)
+                assertEquals(1, dao.stage(job.id, attempt, Stage.DOWNLOADING))
+                assertEquals(0, dao.pause(job.id))
+                dao.progress(job.id, attempt, 50, 100, 5)
+                dao.progress(job.id, attempt, 25, 100, 5)
+                dao.progress(job.id, attempt - 1, 90, 100, 8)
+                assertEquals(50L, requireNotNull(dao.job(job.id)).bytes)
+                dao.canResume(job.id, attempt, true)
+                assertEquals(1, dao.stage(job.id, attempt, Stage.FAILED))
+                assertEquals(if (attempt < 4) 1 else 0, dao.transientRetry(job.id, attempt))
+            }
+            assertEquals(Stage.FAILED, requireNotNull(dao.job(job.id)).stage)
+            assertNull(dao.next())
+            dao.restart(job.id)
+            assertEquals(0, requireNotNull(dao.next()).retries)
+        } finally {
+            db.close()
+        }
+        Unit
+    }
+
+    @Test
+    fun migrateV1PreservesFavoritesPositionsAndJobs() = runBlocking {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val context = test.targetContext
+        val name = "migration-" + UUID.randomUUID() + ".db"
+        val json =
+            test.context.assets.open("com.frame.eclipse.data.FrameDb/1.json").bufferedReader().use {
+                it.readText()
+            }
+        val schema = org.json.JSONObject(json).getJSONObject("database")
+        val tables = schema.getJSONArray("entities")
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { old ->
+                for (i in 0 until tables.length()) {
+                    val entry = tables.getJSONObject(i)
+                    old.execSQL(
+                        entry
+                            .getString("createSql")
+                            .replace("\${TABLE_NAME}", entry.getString("tableName"))
+                    )
+                }
+                old.execSQL(
+                    "INSERT INTO media VALUES ('track','Название','track.mp3','audio/mpeg',10000,2048,0,1,5000,2,1,NULL,NULL)"
+                )
+                old.execSQL(
+                    "INSERT INTO jobs VALUES ('job','https://example.org/file','Тест','MP3',NULL,NULL,1,'QUEUED',0,0,NULL,NULL,NULL)"
+                )
+                old.version = 1
+            }
+            val db = Room.databaseBuilder(context, FrameDb::class.java, name).build()
+            try {
+                val track = requireNotNull(db.catalog().find("track"))
+                assertTrue(track.favorite)
+                assertEquals(5000L, track.position)
+                assertEquals("Название", track.title)
+                val job = requireNotNull(db.catalog().job("job"))
+                assertEquals(Stage.QUEUED, job.stage)
+                assertFalse(job.resumable)
+                assertFalse(job.silentVideo)
+                assertNull(job.expectedDurationMs)
+                assertEquals(0, job.retries)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
+    fun importAndExportThroughContentUrisPreserveOriginal() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as FrameApp
+        val id = UUID.randomUUID().toString()
+        val original = Media(id, "Исходный фильм", "$id.mp4", "video/mp4", 2000, 0, 180, 1)
+        val destination = original.copy(fileName = "$id-export.mp4")
+        val input = app.media.file(original)
+        val output = app.media.file(destination)
+        val expected = instrumentation.context.assets.open("owned.mp4").use { it.readBytes() }
+        input.writeBytes(expected)
+        var imported: Media? = null
+        try {
+            val media = app.media.import(app.media.share(original))
+            imported = media
+            assertNotEquals(input, app.media.file(media))
+            assertArrayEquals(expected, app.media.file(media).readBytes())
+            assertEquals(expected.size.toLong(), media.bytes)
+            output.createNewFile()
+            app.media.export(media, app.media.share(destination))
+            assertArrayEquals(expected, output.readBytes())
+            assertTrue(
+                runCatching { app.media.export(media, app.media.share(destination)) }.isFailure
+            )
+            assertArrayEquals(expected, output.readBytes())
+            app.media.delete(media)
+            imported = null
+            assertArrayEquals(expected, input.readBytes())
+            assertArrayEquals(expected, output.readBytes())
+        } finally {
+            imported?.let { app.media.delete(it) }
+            input.delete()
+            output.delete()
+        }
+        Unit
+    }
+
+    @Test
+    fun cancelledPublicationIsNeverIndexedOnRecovery() = runBlocking {
+        val app =
+            InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+                as FrameApp
+        app.startup.await()
+        val dao = app.db.catalog()
+        val id = UUID.randomUUID().toString()
+        val data = Media(id, "Отменено", "$id.mp4", "video/mp4", 2000, 4, 180, 1)
+        try {
+            dao.enqueue(listOf(JobRow(id, "media:test", "Отменено", "MP3", null, null, 1)))
+            dao.prepare(Publication(id, data, "result.mp4", null))
+            app.media.file(data).writeBytes(byteArrayOf(1, 2, 3, 4))
+            assertEquals(1, dao.cancel(id))
+            app.media.recover()
+            assertNull(dao.find(id))
+            assertNull(dao.pending(id))
+            assertFalse(app.media.file(data).exists())
+            assertEquals(Stage.CANCELLED, dao.job(id)?.stage)
+        } finally {
+            app.media.file(data).delete()
+            app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
+        }
+        Unit
+    }
+
+    @Test
+    fun recoverVerifiedFileAfterRenameAndPreserveSource() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as FrameApp
+        val dao = app.db.catalog()
+        val id = UUID.randomUUID().toString()
+        val original = File(app.cacheDir, "owned.mp4")
+        instrumentation.context.assets.open("owned.mp4").use { input ->
+            original.outputStream().use { input.copyTo(it) }
+        }
+        val data =
+            Media(id, "Тест сохранения", "$id.mp4", "video/mp4", 2000, original.length(), 180, 1)
+        try {
+            dao.prepare(Publication(id, data, "result.mp4", null))
+            original.copyTo(app.media.file(data))
+            app.media.recover()
+            app.media.recover()
+            assertEquals(1, dao.media().first().count { it.id == id })
+            assertNull(dao.pending(id))
+            dao.favorite(id)
+            dao.position(id, 300, 3)
+            dao.rename(id, "Фильм")
+            val saved = requireNotNull(dao.find(id))
+            assertEquals("Фильм", saved.title)
+            assertEquals(300L, saved.position)
+            assertTrue(saved.favorite)
+            app.media.delete(saved)
+            assertTrue(original.isFile)
+            assertNull(dao.find(id))
+        } finally {
+            original.delete()
+        }
+    }
+}

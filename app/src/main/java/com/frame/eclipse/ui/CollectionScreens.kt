@@ -1,0 +1,543 @@
+package com.frame.eclipse.ui
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.*
+import com.frame.eclipse.R
+import com.frame.eclipse.data.*
+
+@Composable
+fun Home(
+    items: List<Media>,
+    url: String,
+    change: (String) -> Unit,
+    resolve: () -> Unit,
+    settings: () -> Unit,
+    library: () -> Unit,
+    history: () -> Unit,
+    play: (Media) -> Unit,
+    actions: (Media) -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().height(172.dp)) {
+            Arc(Modifier.fillMaxSize())
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "FRAME",
+                    letterSpacing = 8.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 32.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    context.getString(R.string.tagline),
+                    fontSize = 10.sp,
+                    letterSpacing = 3.sp,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.size(42.dp, 1.dp).background(colors.primary))
+            }
+            Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp)) {
+                Action(
+                    Icons.Outlined.Settings,
+                    context.getString(R.string.settings),
+                    onClick = settings,
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = contentGutter)) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .clip(radius)
+                    .background(colors.surfaceVariant)
+                    .border(1.dp, colors.onSurface.copy(alpha = .08f), radius),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Action(Icons.Outlined.Link, context.getString(R.string.paste_clipboard)) {
+                    clipboard.getText()?.text?.let(change)
+                }
+                BasicTextField(
+                    url,
+                    change,
+                    Modifier.weight(1f),
+                    singleLine = true,
+                    cursorBrush = SolidColor(colors.primary),
+                    textStyle = TextStyle(color = colors.onSurface, fontSize = 15.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions =
+                        KeyboardActions(
+                            onGo = {
+                                keyboard?.hide()
+                                resolve()
+                            }
+                        ),
+                    decorationBox = { field ->
+                        Box {
+                            if (url.isEmpty())
+                                Label(context.getString(R.string.paste_link), 15, true)
+                            field()
+                        }
+                    },
+                )
+                Action(Icons.Outlined.FileDownload, context.getString(R.string.select_format)) {
+                    keyboard?.hide()
+                    resolve()
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Section(context.getString(R.string.continue_watching), click = history)
+            val last = items.filter { it.played > 0 }.maxByOrNull { it.played }
+            if (last == null) Notice(context.getString(R.string.continue_empty))
+            else
+                Box(
+                    Modifier.fillMaxWidth()
+                        .aspectRatio(16f / 9)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .clickable { play(last) }
+                ) {
+                    Art(last, Modifier.fillMaxSize())
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = .86f))
+                                )
+                            )
+                    )
+                    Icon(
+                        Icons.Outlined.PlayCircleOutline,
+                        context.getString(R.string.continue_action),
+                        Modifier.size(44.dp).align(Alignment.Center),
+                        tint = Color.White,
+                    )
+                    Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                        Text(last.title, color = Color.White, maxLines = 2)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val format =
+                                if (last.video && last.height > 0) "${last.height}p"
+                                else last.fileName.substringAfterLast('.').uppercase()
+                            Text(
+                                format + " · " + bytes(last.bytes),
+                                color = Color.LightGray,
+                                fontSize = 12.sp,
+                            )
+                            Text(time(last.duration), color = Color.LightGray, fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = {
+                                (last.position.toFloat() / last.duration.coerceAtLeast(1)).coerceIn(
+                                    0f,
+                                    1f,
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth().height(2.dp),
+                        )
+                    }
+                }
+            Spacer(Modifier.height(24.dp))
+            Section(context.getString(R.string.recent), click = library)
+            if (items.isEmpty()) Notice(context.getString(R.string.library_empty))
+            items.take(2).forEach { item ->
+                MediaRow(item, { play(item) }) {
+                    Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) {
+                        actions(item)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Section(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    click: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = click),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(14.dp))
+        }
+        Text(title, Modifier.weight(1f), fontSize = if (icon == null) 19.sp else 16.sp)
+        Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Library(
+    items: List<Media>,
+    history: Boolean,
+    play: (Media, List<Media>) -> Unit,
+    actions: (Media) -> Unit,
+    import: () -> Unit,
+    openHistory: () -> Unit,
+    delete: (List<Media>) -> Unit,
+) {
+    val context = LocalContext.current
+    var search by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var sort by rememberSaveable { mutableIntStateOf(0) }
+    var favorites by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    fun toggle(id: String) {
+        selected = ArrayList(if (id in selected) selected - id else selected + id)
+    }
+    androidx.activity.compose.BackHandler(selected.isNotEmpty()) { selected = arrayListOf() }
+    val visible =
+        remember(items, history, filter, query, sort, favorites) {
+            items
+                .filter {
+                    (!history || it.played > 0) &&
+                        (!favorites || it.favorite) &&
+                        it.title.contains(query, true) &&
+                        (filter == 0 || (filter == 1) == it.video)
+                }
+                .let { list ->
+                    when {
+                        history -> list.sortedByDescending { it.played }
+                        sort == 1 -> list.sortedBy { it.title.lowercase() }
+                        sort == 2 -> list.sortedByDescending { it.bytes }
+                        else -> list
+                    }
+                }
+        }
+    Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
+        Heading(
+            if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
+            else if (history) context.getString(R.string.history)
+            else context.getString(R.string.library)
+        ) {
+            if (selected.isNotEmpty()) {
+                Action(Icons.Outlined.Delete, context.getString(R.string.delete_selected)) {
+                    delete(items.filter { it.id in selected })
+                    selected = arrayListOf()
+                }
+                Action(Icons.Outlined.Close, context.getString(R.string.clear_selection)) {
+                    selected = arrayListOf()
+                }
+            } else {
+                Action(Icons.Outlined.Search, context.getString(R.string.search)) {
+                    search = !search
+                    if (!search) query = ""
+                }
+                Box {
+                    Action(Icons.Outlined.MoreVert, context.getString(R.string.library_options)) {
+                        menu = true
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        listOf(
+                                context.getString(R.string.import_action),
+                                context.getString(R.string.favorites),
+                                context.getString(R.string.sort_date),
+                                context.getString(R.string.sort_name),
+                                context.getString(R.string.sort_size),
+                                context.getString(R.string.history),
+                            )
+                            .forEachIndexed { i, s ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            s +
+                                                if ((i == 1 && favorites) || i == sort + 2) " ✓"
+                                                else ""
+                                        )
+                                    },
+                                    onClick = {
+                                        menu = false
+                                        when (i) {
+                                            0 -> import()
+                                            1 -> favorites = !favorites
+                                            5 -> openHistory()
+                                            else -> sort = i - 2
+                                        }
+                                    },
+                                )
+                            }
+                    }
+                }
+            }
+        }
+        if (search)
+            OutlinedTextField(
+                query,
+                { query = it },
+                Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(context.getString(R.string.search_title)) },
+            )
+        Segments(
+            listOf(
+                context.getString(R.string.all),
+                context.getString(R.string.video),
+                context.getString(R.string.audio),
+            ),
+            filter,
+        ) {
+            filter = it
+        }
+        Spacer(Modifier.height(12.dp))
+        if (visible.isEmpty()) {
+            Notice(
+                if (items.isEmpty()) context.getString(R.string.library_empty)
+                else if (history) context.getString(R.string.history_empty)
+                else context.getString(R.string.no_results)
+            )
+            if (items.isEmpty())
+                TextButton(onClick = import) { Text(context.getString(R.string.import_file)) }
+        } else
+            LazyVerticalGrid(
+                GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.3f) 220.dp else 136.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(visible, key = { it.id }) { item ->
+                    Column(
+                        Modifier.clip(radius)
+                            .combinedClickable(
+                                onClick = {
+                                    if (selected.isEmpty()) play(item, visible) else toggle(item.id)
+                                },
+                                onLongClick = { toggle(item.id) },
+                            )
+                    ) {
+                        Box {
+                            Art(item, Modifier.fillMaxWidth().aspectRatio(1.6f))
+                            if (item.id in selected)
+                                Icon(
+                                    Icons.Outlined.CheckCircle,
+                                    context.getString(R.string.media_selected),
+                                    Modifier.align(Alignment.TopEnd).background(colors.surface),
+                                    tint = colors.primary,
+                                )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Label(item.title)
+                                Label(time(item.duration) + " · " + bytes(item.bytes), 12, true)
+                            }
+                            Action(
+                                Icons.Outlined.MoreVert,
+                                context.getString(R.string.file_actions),
+                            ) {
+                                actions(item)
+                            }
+                        }
+                    }
+                }
+            }
+    }
+}
+
+@Composable
+fun Downloads(
+    jobs: List<JobRow>,
+    media: List<Media>,
+    open: (String) -> Unit,
+    cancel: (String) -> Unit,
+    pause: (String) -> Unit,
+    retry: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val byId = remember(media) { media.associateBy { it.id } }
+    val visible = jobs.filter { (it.stage == Stage.COMPLETE) == (tab == 1) }
+    Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
+        Heading(context.getString(R.string.downloads))
+        Segments(
+            listOf(context.getString(R.string.active), context.getString(R.string.finished)),
+            tab,
+        ) {
+            tab = it
+        }
+        if (visible.isEmpty())
+            Notice(
+                if (tab == 0) context.getString(R.string.no_active)
+                else context.getString(R.string.no_finished)
+            )
+        LazyColumn {
+            items(visible, key = { it.id }) { job ->
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val local = byId[job.id] ?: byId[job.source.removePrefix("media:")]
+                        val coverSize = Modifier.size(56.dp, 42.dp)
+                        if (local != null) Art(local, coverSize)
+                        else {
+                            val app = context.applicationContext as com.frame.eclipse.FrameApp
+                            val cover by
+                                produceState<android.graphics.Bitmap?>(null, job.source) {
+                                    value = app.covers.source(job.source)
+                                }
+                            Box(
+                                coverSize.clip(radius).background(colors.surfaceVariant),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val bitmap = cover
+                                if (bitmap != null)
+                                    Image(
+                                        bitmap.asImageBitmap(),
+                                        null,
+                                        Modifier.fillMaxSize(),
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    )
+                                else
+                                    Icon(
+                                        if (job.kind == "MP3") Icons.Outlined.MusicNote
+                                        else Icons.Outlined.Movie,
+                                        null,
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Label(job.title)
+                            Label(job.problem ?: stageText(context, job.stage), 13, true)
+                        }
+                        if (job.stage == Stage.DOWNLOADING && job.resumable)
+                            Action(Icons.Outlined.Pause, context.getString(R.string.pause_action)) {
+                                pause(job.id)
+                            }
+                        when (job.stage) {
+                            Stage.COMPLETE ->
+                                Action(
+                                    Icons.Outlined.PlayArrow,
+                                    context.getString(R.string.open_file),
+                                ) {
+                                    open(job.id)
+                                }
+                            Stage.FAILED,
+                            Stage.CANCELLED,
+                            Stage.INTERRUPTED,
+                            Stage.WAITING_NETWORK,
+                            Stage.WAITING_WIFI ->
+                                Action(
+                                    Icons.Outlined.Refresh,
+                                    context.getString(R.string.restart),
+                                ) {
+                                    retry(job.id)
+                                }
+                            Stage.PAUSED -> {
+                                Action(
+                                    Icons.Outlined.PlayArrow,
+                                    context.getString(R.string.resume_download),
+                                ) {
+                                    retry(job.id)
+                                }
+                                Action(
+                                    Icons.Outlined.Close,
+                                    context.getString(R.string.cancel_download),
+                                ) {
+                                    cancel(job.id)
+                                }
+                            }
+                            Stage.PUBLISHING -> Unit
+                            else ->
+                                Action(
+                                    Icons.Outlined.Close,
+                                    context.getString(R.string.cancel_download),
+                                ) {
+                                    cancel(job.id)
+                                }
+                        }
+                    }
+                    if (job.stage == Stage.DOWNLOADING) {
+                        val total = job.total
+                        if (total != null && total > 0)
+                            key(job.attempt) {
+                                val fraction = (job.bytes.toFloat() / total).coerceIn(0f, .99f)
+                                val shown by
+                                    androidx.compose.animation.core.animateFloatAsState(
+                                        fraction,
+                                        androidx.compose.animation.core.tween(
+                                            Motion.pressUp,
+                                            easing = easing,
+                                        ),
+                                        label = "bytes",
+                                    )
+                                LinearProgressIndicator(
+                                    progress = { shown },
+                                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                                )
+                                Label(
+                                    java.text.NumberFormat.getPercentInstance()
+                                        .format(fraction.toDouble()),
+                                    12,
+                                    true,
+                                )
+                            }
+                        else LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+                        val speed = job.speed ?: 0
+                        Label(
+                            bytes(job.bytes) +
+                                (if (total != null) " / " + bytes(total) else "") +
+                                (if (speed > 0)
+                                    " · " + bytes(speed) + context.getString(R.string.per_second)
+                                else "") +
+                                (if (total != null && speed > 0)
+                                    " · " +
+                                        time((total - job.bytes).coerceAtLeast(0) / speed * 1000)
+                                else ""),
+                            12,
+                            true,
+                        )
+                    }
+                    HorizontalDivider(color = colors.onSurface.copy(alpha = .08f))
+                }
+            }
+        }
+    }
+}
+
+fun stageText(context: android.content.Context, stage: Stage) =
+    when (stage) {
+        Stage.PAUSED -> context.getString(R.string.paused)
+        Stage.QUEUED -> context.getString(R.string.queued)
+        Stage.RESOLVING -> context.getString(R.string.resolving)
+        Stage.DOWNLOADING -> context.getString(R.string.downloading)
+        Stage.PROCESSING -> context.getString(R.string.processing)
+        Stage.VERIFYING -> context.getString(R.string.verifying)
+        Stage.PUBLISHING -> context.getString(R.string.publishing)
+        Stage.COMPLETE -> context.getString(R.string.complete)
+        Stage.CANCELLED -> context.getString(R.string.cancelled)
+        Stage.INTERRUPTED -> context.getString(R.string.interrupted)
+        Stage.WAITING_NETWORK -> context.getString(R.string.waiting_network)
+        Stage.WAITING_WIFI -> context.getString(R.string.waiting_wifi)
+        Stage.FAILED -> context.getString(R.string.failed)
+    }

@@ -1,0 +1,120 @@
+package com.frame.eclipse.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+@Composable
+fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val close by rememberUpdatedState(onDismiss)
+    val fraction = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    var height by remember { mutableIntStateOf(1) }
+    var dragged by remember { mutableFloatStateOf(0f) }
+    var motion by remember { mutableStateOf<Job?>(null) }
+    fun settle(dismiss: Boolean) {
+        motion?.cancel()
+        val start = (fraction.value + dragged / height).coerceIn(0f, 1f)
+        motion =
+            scope.launch {
+                fraction.snapTo(start)
+                dragged = 0f
+                fraction.animateTo(if (dismiss) 1f else 0f, tween(Motion.sheet, easing = easing))
+                if (dismiss) close()
+            }
+    }
+    LaunchedEffect(Unit) { fraction.animateTo(0f, tween(Motion.sheet, easing = easing)) }
+    Dialog(
+        onDismissRequest = { settle(true) },
+        properties =
+            DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(0f) }
+        BoxWithConstraints(Modifier.fillMaxSize().imePadding()) {
+            val dismissLabel = stringResource(com.frame.eclipse.R.string.close_panel)
+            Box(
+                Modifier.fillMaxSize()
+                    .graphicsLayer { alpha = .45f * (1f - fraction.value) }
+                    .background(Color.Black)
+                    .semantics { contentDescription = dismissLabel }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        settle(true)
+                    }
+            )
+            Surface(
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .heightIn(max = maxHeight * .94f)
+                        .onSizeChanged { height = it.height.coerceAtLeast(1) }
+                        .graphicsLayer {
+                            translationY =
+                                (fraction.value * height + dragged).coerceIn(0f, height.toFloat())
+                        }
+                        .semantics {
+                            dismiss {
+                                settle(true)
+                                true
+                            }
+                        },
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                color = colors.surface,
+                contentColor = colors.onSurface,
+            ) {
+                Column(Modifier.navigationBarsPadding()) {
+                    Box(
+                        Modifier.fillMaxWidth().height(40.dp).pointerInput(height) {
+                            detectVerticalDragGestures(
+                                onDragStart = { motion?.cancel() },
+                                onDragCancel = { settle(false) },
+                                onDragEnd = { settle(dragged > height * .22f) },
+                                onVerticalDrag = { change, dy ->
+                                    change.consume()
+                                    dragged = (dragged + dy).coerceIn(0f, height.toFloat())
+                                },
+                            )
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(32.dp, 3.dp)
+                                .background(
+                                    colors.onSurfaceVariant.copy(alpha = .45f),
+                                    RoundedCornerShape(2.dp),
+                                )
+                        )
+                    }
+                    content()
+                }
+            }
+        }
+    }
+}
