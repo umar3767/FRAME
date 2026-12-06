@@ -108,3 +108,18 @@ Branch: `feature/frame-sand`; baseline `ed9341f555e2e0222739ae1f52f4b0d7dafac618
 - 289f70e: add three palette and motion regression tests. Static verification confirms all 24 ARGB values match supplied source, legacy palette removed and activity theme connected. Execution not yet verified.
 - Baseline CI [47621482372](https://github.com/umar3767/FRAME/actions/runs/47621482372): Gradle BUILD SUCCESSFUL twice, artifact storage quota blocked uploads, dependent jobs failed/skipped. New CI [47624743904](https://github.com/umar3767/FRAME/actions/runs/47624743904): in progress at checkpoint; no PASS claimed.
 - Stage 01 implementation committed, acceptance pending compilation and tests. Inspect CI before stage 02; storage quota may require owner cleanup, do not delete artifacts without approval. Full screen visual comparison, dark views, device QA and release remain outstanding. No APK published or merge performed.
+
+## FRAME SAND — stage 02 checkpoint (2026-12-06)
+Base stage 01: f9b8c71. Retry [47624829295](https://github.com/umar3767/FRAME/actions/runs/47624829295): Gradle build/unit/lint and APK validation successful; artifact quota again failed, device skipped. Owner authorized stage 02 while quota unresolved.
+Reopened Figma design context with screenshots for 1:26, 1:237, 11:61, 3:60, 3:203, 4:55, 4:492, 16:184. Existing native Compose implementation retained; actual user media/metadata preserved, not replaced by illustration.
+- 482ad14: audio player flat theme, artwork radius 20, title typography, progress and controls; overflow flat rows.
+- 9559040: root canvas/system bars, mini-player, neutral bottom navigation.
+- e7f46ff: settings routes, theme preview exact colors, shared surfaces and type.
+- 592dc21: home input, shortcut cards, section titles, library grid and progress colors.
+- 71e0fcf: format/quality selection.
+- b8f9d5e: sheets scrim/geometry/reduced motion.
+- ff97f34: video canvas/control motion and shared choice sheet layout.
+- 9f99fc3: library menu, transfer card semantic colors and active pulse.
+- 60922af: player transitions, native dialog colors/shape.
+- 57dac3d: library/download empty state panels.
+Status: partial implementation committed; build/test pending. Known visual limitations: exact Figma relief/static vector assets could not be downloaded (curl DNS failure); preserve existing artwork and native icons, do not claim pixel parity. Full dark screen/device screenshot comparison, accessibility, gesture cancellation, selection indicators, exact motion and spacing, native dialog layout, all transfer states and orientation verification remain open. No changes to data schema, application ID, signing, acquisition or playback services; runtime regressions not excluded until test execution. Do not advance to stage 03 release until stage 02 QA and remaining visual items resolved.
