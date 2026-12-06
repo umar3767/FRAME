@@ -502,18 +502,24 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 70.dp)
-                                        .clickable {
-                                            returnRoute.value = route
-                                            route = "audio"
-                                        }.padding(8.dp),
+                                    Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Art(audio, Modifier.size(56.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Label(audio.title, 14)
-                                        Label(time(miniPosition) + " / " + time(audio.duration), 12, true)
+                                    // Expansion and transport actions are separate accessibility nodes.
+                                    Row(
+                                        Modifier.weight(1f).heightIn(min = 56.dp)
+                                            .framePressable {
+                                                returnRoute.value = route
+                                                route = "audio"
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Art(audio, Modifier.size(56.dp))
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Label(audio.title, 14)
+                                            Label(time(miniPosition) + " / " + time(audio.duration), 12, true)
+                                        }
                                     }
                                     Action(
                                         if (playing) Icons.Outlined.Pause
