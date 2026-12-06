@@ -48,8 +48,9 @@ fun AudioScreen(
     var drag by remember { mutableStateOf<Float?>(null) }
     var feedback by remember { mutableStateOf("") }
     var feedbackEpoch by remember { mutableIntStateOf(0) }
-    val ink = Color(0xfffff9f2)
-    val muted = Color(0xffe3d8cd)
+    val palette = Frame.colors
+    val ink = palette.text
+    val muted = palette.muted
     fun seekBy(direction: Int): Boolean {
         if (!controller.isCurrentMediaItemSeekable || item.duration <= 0) return false
         controller.seekTo((controller.currentPosition + direction * seekStep * 1000L).coerceIn(0L, item.duration))
@@ -112,15 +113,15 @@ fun AudioScreen(
             Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { sheet = "more" }
         }
         Spacer(Modifier.height(40.dp))
-        Box(Modifier.widthIn(max = 297.dp).fillMaxWidth(.9f).aspectRatio(1f)
-            .clip(RoundedCornerShape(42.dp))
+        Box(Modifier.widthIn(max = 297.dp).fillMaxWidth().aspectRatio(1f)
+            .clip(FrameShapes.card)
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction(context.getString(R.string.seek_back)) { seekBy(-1) },
                     CustomAccessibilityAction(context.getString(R.string.seek_forward)) { seekBy(1) },
                 )
             }, contentAlignment = Alignment.Center) {
-            Art(item, Modifier.fillMaxSize(), corner = 42.dp)
+            Art(item, Modifier.fillMaxSize(), corner = 20.dp)
             Row(Modifier.matchParentSize()) {
                 listOf(-1, 1).forEach { direction ->
                     Box(Modifier.weight(1f).fillMaxHeight().pointerInput(item.id, seekStep, controller) {
@@ -128,13 +129,13 @@ fun AudioScreen(
                     })
                 }
             }
-            if (feedback.isNotEmpty()) Text(feedback, color = ink,
-                modifier = Modifier.background(Color.Black.copy(alpha = .65f), RoundedCornerShape(16.dp)).padding(12.dp))
+            if (feedback.isNotEmpty()) Text(feedback, color = palette.onInk,
+                modifier = Modifier.background(palette.ink, FrameShapes.control).padding(FrameSpace.md))
         }
         Spacer(Modifier.height(36.dp))
-        Text(item.title, fontSize = 24.sp, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(item.title, style = MaterialTheme.typography.headlineMedium, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
-        Text(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), fontSize = 12.sp, color = muted)
+        Text(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), style = MaterialTheme.typography.bodySmall, color = muted)
         Spacer(Modifier.height(64.dp))
         Timeline(
             drag ?: pos.coerceIn(0, item.duration).toFloat(),
@@ -144,7 +145,6 @@ fun AudioScreen(
                 drag?.let { controller.seekTo(it.toLong()) }
                 drag = null
             },
-            ink = ink,
             enabled = controller.isCurrentMediaItemSeekable && item.duration > 0,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -173,7 +173,7 @@ fun AudioScreen(
                         if (controller.isPlaying) controller.pause() else controller.play()
                     },
                     modifier = Modifier.size(75.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink, contentColor = Color(0xff39291f)),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.ink, contentColor = palette.onInk),
                 ) {
                     Icon(
                         if (controller.isPlaying) Icons.Outlined.Pause
@@ -221,7 +221,7 @@ fun AudioScreen(
                     Triple(Icons.Outlined.Share, R.string.share_file, "share"),
                     Triple(Icons.Outlined.Info, R.string.sand_details, "details"),
                 ).forEach { (icon, label, key) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.surfaceVariant)
+                    Row(Modifier.fillMaxWidth().clip(FrameShapes.control)
                         .semantics { contentDescription = context.getString(label) }
                         .clickable(enabled = key != "share" || share != null) {
                             when (key) {
@@ -237,7 +237,7 @@ fun AudioScreen(
                         Icon(icon, null, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(16.dp))
                         Text(context.getString(label), Modifier.weight(1f), fontSize = 15.sp)
-                        if (key == "speed") Text("${controller.playbackParameters.speed}×", fontSize = 13.sp)
+                        if (key == "speed") Text("${controller.playbackParameters.speed}×", style = MaterialTheme.typography.bodySmall, color = muted)
                         Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(20.dp))
                     }
                 }
