@@ -30,55 +30,25 @@ import com.frame.eclipse.FrameApp
 import com.frame.eclipse.data.Media
 import kotlinx.coroutines.*
 
-private val Dark =
-    darkColorScheme(
-        background = Color(0xff0b0b0b),
-        surface = Color(0xff161616),
-        surfaceVariant = Color(0xff252422),
-        primary = Color(0xffb9a58c),
-        onPrimary = Color(0xff171715),
-        onSurface = Color(0xfff2f0ec),
-        onBackground = Color(0xfff2f0ec),
-        onSurfaceVariant = Color(0xffa2a09d),
-        error = Color(0xffe49b94),
-    )
-private val Light =
-    lightColorScheme(
-        background = Color(0xffede2d8),
-        surface = Color(0xfff3eae1),
-        surfaceVariant = Color(0xffe6d8cb),
-        primary = Color(0xff39291f),
-        onPrimary = Color(0xfffff9f2),
-        onSurface = Color(0xff211b16),
-        onBackground = Color(0xff211b16),
-        onSurfaceVariant = Color(0xff74665b),
-        outline = Color(0xff74665b),
-        outlineVariant = Color(0xffd9c9bb),
-        error = Color(0xffa14435),
-    )
+// Compatibility API for existing screens. FrameTheme is the single palette authority.
 val colors
     @Composable get() = MaterialTheme.colorScheme
-val radius = RoundedCornerShape(12.dp)
+val radius = FrameShapes.control
 val sandLight: Boolean
-    @Composable get() = colors.background == Light.background
+    @Composable get() = Frame.colors.bg == FrameLight.bg
 
 @Composable
-fun sandBackground(): Brush =
-    if (sandLight) Brush.verticalGradient(listOf(Color(0xfff2e8df), Color(0xffe9ddd2)))
-    else Brush.verticalGradient(listOf(colors.background, colors.background))
+fun sandBackground(): Brush = Brush.verticalGradient(listOf(Frame.colors.bg, Frame.colors.bg))
 
+// Legacy audio illustration retained until the player is migrated in stage 2.
 fun sandAudioBackground(): Brush =
     Brush.verticalGradient(listOf(Color(0xff615952), Color(0xff292421)))
 
 @Composable
-fun sandAccent(): Brush =
-    if (sandLight) Brush.verticalGradient(listOf(Color(0xff66503d), Color(0xff39291f)))
-    else Brush.verticalGradient(listOf(colors.primary, colors.primary))
+fun sandAccent(): Brush = Brush.verticalGradient(listOf(Frame.colors.ink, Frame.colors.ink))
 
 @Composable
-fun sandPanel(): Brush =
-    if (sandLight) Brush.verticalGradient(listOf(Color(0xfff3eae2), Color(0xffe8dace)))
-    else Brush.verticalGradient(listOf(colors.surface, colors.surfaceVariant))
+fun sandPanel(): Brush = Brush.verticalGradient(listOf(Frame.colors.surface, Frame.colors.surface))
 val contentGutter: Dp
     @Composable
     get() {
@@ -88,45 +58,31 @@ val contentGutter: Dp
     }
 
 object Motion {
-    const val pressDown = 80
-    const val pressUp = 120
-    const val selection = 160
-    const val controls = 180
-    const val tab = 220
-    const val menu = 240
-    const val sheet = 260
-    const val player = 320
+    const val pressDown = FrameMotion.PressDown
+    const val pressUp = FrameMotion.PressUp
+    const val selection = FrameMotion.Selection
+    const val controls = FrameMotion.Controls
+    const val tab = FrameMotion.Tab
+    const val menu = FrameMotion.Menu
+    const val sheet = FrameMotion.Sheet
+    const val player = FrameMotion.Player
 }
 
-val easing = CubicBezierEasing(.2f, 0f, 0f, 1f)
+val easing = FrameMotion.Ease
 
 @Composable
-fun Eclipse(dark: Boolean, content: @Composable () -> Unit) {
-    val inter =
-        androidx.compose.ui.text.font.FontFamily(
-            androidx.compose.ui.text.font.Font(com.frame.eclipse.R.font.inter)
-        )
-    val base = Typography()
-    MaterialTheme(
-        colorScheme = if (dark) Dark else Light,
-        typography =
-            Typography(
-                bodyLarge = base.bodyLarge.copy(fontFamily = inter),
-                bodyMedium = base.bodyMedium.copy(fontFamily = inter),
-                labelLarge = base.labelLarge.copy(fontFamily = inter),
-                titleLarge = base.titleLarge.copy(fontFamily = inter),
-            ),
-        content = content,
-    )
-}
+fun Eclipse(dark: Boolean, content: @Composable () -> Unit) =
+    FrameTheme(darkTheme = dark, content = content)
 
 @Composable
 fun EclipseTabTransition(page: Int, content: @Composable (Int) -> Unit) {
     var lastPage by remember { mutableIntStateOf(page) }
-    val progress = remember(page) { Animatable(if (page == lastPage) 1f else 0f) }
-    LaunchedEffect(page) {
+    val reducedMotion = rememberReducedMotion()
+    val progress = remember(page, reducedMotion) { Animatable(if (page == lastPage || reducedMotion) 1f else 0f) }
+    LaunchedEffect(page, reducedMotion) {
         lastPage = page
-        if (progress.value < 1f) progress.animateTo(1f, tween(Motion.tab, easing = easing))
+        if (reducedMotion) progress.snapTo(1f)
+        else if (progress.value < 1f) progress.animateTo(1f, tween(Motion.tab, easing = easing))
     }
     Box(
         Modifier.fillMaxSize().graphicsLayer {
@@ -150,8 +106,8 @@ fun Timeline(
     enabled: Boolean = true,
 ) {
     val name = LocalContext.current.getString(com.frame.eclipse.R.string.playback_position)
-    val active = if (ink == Color.Unspecified) colors.primary else ink
-    val inactive = if (ink == Color.Unspecified) colors.onSurface.copy(alpha = .24f) else ink.copy(alpha = .30f)
+    val active = if (ink == Color.Unspecified) Frame.colors.clay else ink
+    val inactive = if (ink == Color.Unspecified) Frame.colors.line else ink.copy(alpha = .30f)
     Slider(
         value = value,
         enabled = enabled,
@@ -168,8 +124,9 @@ fun Timeline(
         },
         track = {
             val fraction =
-                ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
-                    .coerceIn(0f, 1f)
+                if (valueRange.endInclusive > valueRange.start)
+                    ((value - valueRange.start) / (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
+                else 0f
             Box(
                 Modifier.fillMaxWidth()
                     .height(4.dp)
@@ -192,9 +149,10 @@ fun Action(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val reducedMotion = rememberReducedMotion()
     val scale by
         animateFloatAsState(
-            if (pressed) .985f else 1f,
+            if (pressed && !reducedMotion) FrameMotion.PressScale else 1f,
             tween(if (pressed) Motion.pressDown else Motion.pressUp, easing = easing),
             label = "press",
         )
@@ -211,7 +169,7 @@ fun Action(
                 Modifier.size(23.dp).graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    alpha = if (pressed) .86f else 1f
+                    alpha = if (pressed) FrameMotion.PressAlpha else 1f
                 },
         )
     }
@@ -236,7 +194,7 @@ fun Heading(title: String, action: @Composable RowScope.() -> Unit = {}) {
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f), fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
         action()
     }
 }
@@ -251,7 +209,7 @@ fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
         labels.forEachIndexed { i, s ->
             val fill by
                 androidx.compose.animation.animateColorAsState(
-                    if (i == selected) colors.primary else colors.surface,
+                    if (i == selected) Frame.colors.raised else Frame.colors.surface,
                     tween(Motion.selection, easing = easing),
                     label = "segment",
                 )
@@ -259,15 +217,16 @@ fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
                 Modifier.weight(1f)
                     .padding(horizontal = 3.dp)
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (i == selected && sandLight) sandAccent() else Brush.verticalGradient(listOf(fill, fill)))
+                    .clip(FrameShapes.control)
+                    .background(fill)
+                    .border(1.dp, Frame.colors.line, FrameShapes.control)
                     .selectable(i == selected, role = Role.Tab) { select(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     s,
                     fontSize = 13.sp,
-                    color = if (i == selected) colors.onPrimary else colors.onSurfaceVariant,
+                    color = if (i == selected) Frame.colors.text else Frame.colors.muted,
                 )
             }
         }
@@ -277,7 +236,7 @@ fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
 @Composable
 fun Arc(modifier: Modifier = Modifier) {
     val bg = colors.background
-    val tint = if (bg == Dark.background) Color(0xfff5e4ca) else Color(0xff806b53)
+    val tint = if (bg == FrameDark.bg) Color(0xfff5e4ca) else Color(0xff806b53)
     Canvas(modifier.clipToBounds()) {
         val r = size.width * .77f
         val center = Offset(size.width * .56f, r + size.height * .18f)
@@ -366,5 +325,5 @@ fun MediaRow(item: Media, play: () -> Unit, menu: @Composable () -> Unit = {}) {
 
 @Composable
 fun Notice(text: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(18.dp)).background(colors.surface).padding(16.dp)) { Label(text, 14, true) }
+    Box(Modifier.fillMaxWidth().padding(vertical = FrameSpace.sm).frameSurface().padding(FrameSpace.lg)) { Label(text, 14, true) }
 }
