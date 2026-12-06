@@ -94,6 +94,7 @@ fun VideoScreen(
     var menu by remember { mutableStateOf("") }
     var position by remember { mutableLongStateOf(restored) }
     var playing by remember { mutableStateOf(false) }
+    var wantsPlayback by remember { mutableStateOf(player.playWhenReady) }
     var feedback by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var scrub by remember { mutableStateOf<Long?>(null) }
@@ -107,6 +108,7 @@ fun VideoScreen(
     fun pauseVideo() {
         firstPlay = false
         player.pause()
+        wantsPlayback = false
         playing = false
         visible = true
         if (player.currentMediaItem != null) {
@@ -117,7 +119,10 @@ fun VideoScreen(
     }
 
     fun requestPlay() {
-        if (canPlayVideo()) player.play() else pauseVideo()
+        if (canPlayVideo()) {
+            player.play()
+            wantsPlayback = player.playWhenReady
+        } else pauseVideo()
     }
 
     val subtitlePicker =
@@ -150,6 +155,7 @@ fun VideoScreen(
             position = player.currentPosition
             restored = position
             playing = player.isPlaying
+            wantsPlayback = player.playWhenReady
             error = player.playerError?.let { activity.getString(R.string.video_failed) }
             val now = android.os.SystemClock.elapsedRealtime()
             if (playing && now - lastSave >= 5000) {
@@ -169,7 +175,9 @@ fun VideoScreen(
         }
         val playbackListener = object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                wantsPlayback = playWhenReady
                 if (playWhenReady && !canPlayVideo()) pauseVideo()
+                else if (!playWhenReady) visible = true
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
@@ -398,8 +406,8 @@ fun VideoScreen(
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                      Action(
-                        if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        activity.getString(if (playing) R.string.pause_playback else R.string.play),
+                        if (wantsPlayback) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        activity.getString(if (wantsPlayback) R.string.pause_playback else R.string.play),
                     ) {
                         if (player.playWhenReady) pauseVideo() else requestPlay()
                     }
