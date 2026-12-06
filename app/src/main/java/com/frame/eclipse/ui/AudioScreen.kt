@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -170,19 +171,24 @@ fun AudioScreen(
                 Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous)) {
                     controller.seekToPrevious()
                 }
+                val wantsPlayback = controller.playWhenReady
+                val transportLabel = context.getString(
+                    if (wantsPlayback) R.string.pause_playback else R.string.play
+                )
                 Box(
                     Modifier.size(75.dp).clip(FrameShapes.pill).background(palette.ink)
                         .framePressable {
-                            if (controller.isPlaying) controller.pause() else controller.play()
+                            if (controller.playWhenReady) controller.pause() else controller.play()
+                        }.semantics {
+                            role = androidx.compose.ui.semantics.Role.Button
+                            contentDescription = transportLabel
                         },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (controller.isPlaying) Icons.Outlined.Pause
+                        if (wantsPlayback) Icons.Outlined.Pause
                         else Icons.Outlined.PlayArrow,
-                        context.getString(
-                            if (controller.isPlaying) R.string.pause_playback else R.string.play
-                        ),
+                        contentDescription = null,
                         modifier = Modifier.size(25.dp),
                         tint = palette.onInk,
                     )
