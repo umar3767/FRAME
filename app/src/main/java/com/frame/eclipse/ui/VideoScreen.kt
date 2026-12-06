@@ -506,6 +506,7 @@ fun VideoScreen(
             activity.getString(R.string.speed),
             listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f).map { it.toString() + "×" },
             { menu = "" },
+            selected = speed.toString() + "×",
         ) {
             speed = it.removeSuffix("×").toFloat()
             player.setPlaybackSpeed(speed)
@@ -554,7 +555,7 @@ fun VideoScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Choices(title: String, labels: List<String>, close: () -> Unit, choose: (String) -> Unit) {
+fun Choices(title: String, labels: List<String>, close: () -> Unit, selected: String? = null, choose: (String) -> Unit) {
     EclipseSheet(onDismiss = close) {
         Column(
             Modifier.fillMaxWidth()
@@ -571,6 +572,7 @@ fun Choices(title: String, labels: List<String>, close: () -> Unit, choose: (Str
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(s, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (s == selected) Icon(Icons.Outlined.Check, null, tint = Frame.colors.ink)
                 }
             }
         }
