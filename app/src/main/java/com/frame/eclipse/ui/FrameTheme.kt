@@ -246,7 +246,14 @@ fun FrameTheme(
             outlineVariant = c.line, scrim = c.scrim,
             onBackground = c.text, onSurfaceVariant = c.muted,
             primary = c.ink, onPrimary = c.onInk, secondary = c.clay,
-            outline = c.line, error = c.error,
+            primaryContainer = c.raised, onPrimaryContainer = c.text,
+            secondaryContainer = c.raised, onSecondaryContainer = c.text,
+            tertiary = c.ink, onTertiary = c.onInk,
+            tertiaryContainer = c.raised, onTertiaryContainer = c.text,
+            inverseSurface = c.ink, inverseOnSurface = c.onInk, inversePrimary = c.onInk,
+            surfaceTint = c.surface, surfaceBright = c.surface, surfaceDim = c.bg,
+            onSecondary = c.onInk, outline = c.line, error = c.error,
+            onError = c.onInk, errorContainer = c.raised, onErrorContainer = c.error,
         )
     } else {
         lightColorScheme(
@@ -257,7 +264,14 @@ fun FrameTheme(
             outlineVariant = c.line, scrim = c.scrim,
             onBackground = c.text, onSurfaceVariant = c.muted,
             primary = c.ink, onPrimary = c.onInk, secondary = c.clay,
-            outline = c.line, error = c.error,
+            primaryContainer = c.raised, onPrimaryContainer = c.text,
+            secondaryContainer = c.raised, onSecondaryContainer = c.text,
+            tertiary = c.ink, onTertiary = c.onInk,
+            tertiaryContainer = c.raised, onTertiaryContainer = c.text,
+            inverseSurface = c.ink, inverseOnSurface = c.onInk, inversePrimary = c.onInk,
+            surfaceTint = c.surface, surfaceBright = c.surface, surfaceDim = c.bg,
+            onSecondary = c.onInk, outline = c.line, error = c.error,
+            onError = c.onInk, errorContainer = c.raised, onErrorContainer = c.error,
         )
     }
     CompositionLocalProvider(LocalFrameColors provides c) {
