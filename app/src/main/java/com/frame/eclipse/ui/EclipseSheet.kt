@@ -29,8 +29,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun EclipseSheet(
+    onDismiss: () -> Unit,
+    navigateUp: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val close by rememberUpdatedState(onDismiss)
+    val up by rememberUpdatedState(navigateUp)
     val reducedMotion = rememberReducedMotion()
     val scrim = Frame.colors.scrim
     val fraction = remember { Animatable(if (reducedMotion) 0f else 1f) }
@@ -38,21 +43,31 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
     var height by remember { mutableIntStateOf(1) }
     var dragged by remember { mutableFloatStateOf(0f) }
     var motion by remember { mutableStateOf<Job?>(null) }
+    var closing by remember { mutableStateOf(false) }
     fun settle(dismiss: Boolean) {
+        if (closing) return
+        // A child menu can navigate to its parent without disposing the dialog
+        // window. Only dismissal of the root closes that window.
+        val parent = if (dismiss) up else null
+        val exit = dismiss && parent == null
+        closing = exit
         motion?.cancel()
         val start = (fraction.value + dragged / height).coerceIn(0f, 1f)
+        parent?.invoke()
         motion =
             scope.launch {
                 fraction.snapTo(start)
                 dragged = 0f
-                if (reducedMotion) fraction.snapTo(if (dismiss) 1f else 0f)
-                else fraction.animateTo(if (dismiss) 1f else 0f, tween(Motion.sheet, easing = easing))
-                if (dismiss) close()
+                if (reducedMotion) fraction.snapTo(if (exit) 1f else 0f)
+                else fraction.animateTo(if (exit) 1f else 0f, tween(Motion.sheet, easing = easing))
+                if (exit) close()
             }
     }
     LaunchedEffect(reducedMotion) {
-        if (reducedMotion) fraction.snapTo(0f)
-        else fraction.animateTo(0f, tween(Motion.sheet, easing = easing))
+        if (!closing) {
+            if (reducedMotion) fraction.snapTo(0f)
+            else fraction.animateTo(0f, tween(Motion.sheet, easing = easing))
+        }
     }
     Dialog(
         onDismissRequest = { settle(true) },
@@ -99,12 +114,12 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
                     Box(
                         Modifier.fillMaxWidth().height(40.dp).pointerInput(height) {
                             detectVerticalDragGestures(
-                                onDragStart = { motion?.cancel() },
+                                onDragStart = { if (!closing) motion?.cancel() },
                                 onDragCancel = { settle(false) },
                                 onDragEnd = { settle(dragged > height * .22f) },
                                 onVerticalDrag = { change, dy ->
                                     change.consume()
-                                    dragged = (dragged + dy).coerceIn(0f, height.toFloat())
+                                    if (!closing) dragged = (dragged + dy).coerceIn(0f, height.toFloat())
                                 },
                             )
                         },
