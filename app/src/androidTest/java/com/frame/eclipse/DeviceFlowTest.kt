@@ -36,6 +36,17 @@ class DeviceFlowTest {
         val config = Configurator.getInstance()
         previousIdle = config.waitForIdleTimeout
         config.waitForIdleTimeout = 200L
+        // Normalize only the starting state of the disposable test device.
+        // Explicit screen-off/background assertions inside tests are unchanged.
+        device.wakeUp()
+        device.executeShellCommand("wm dismiss-keyguard")
+        val power = app.getSystemService(android.os.PowerManager::class.java)
+        val keyguard = app.getSystemService(android.app.KeyguardManager::class.java)
+        runBlocking {
+            withTimeout(10000) {
+                while (!power.isInteractive || keyguard.isKeyguardLocked) delay(100)
+            }
+        }
     }
 
     @org.junit.After
@@ -51,8 +62,21 @@ class DeviceFlowTest {
             device.findObjects(By.desc(java.util.regex.Pattern.compile(".+")))
                 .mapNotNull { it.contentDescription }.distinct().joinToString().take(1500)
         }.getOrDefault("Accessibility diagnostics unavailable")
-        android.util.Log.i("FrameLifecycle", "Visible control labels: $descriptions")
-        error("Control unavailable: $selector; visible controls: $descriptions")
+        val state = runCatching {
+            val power = app.getSystemService(android.os.PowerManager::class.java)
+            val keyguard = app.getSystemService(android.app.KeyguardManager::class.java)
+            val active = instrumentation.uiAutomation.rootInActiveWindow
+            val focus = device.executeShellCommand("dumpsys window")
+                .lineSequence()
+                .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+                .joinToString(" ").take(600)
+            "interactive=${power.isInteractive}, locked=${keyguard.isKeyguardLocked}, " +
+                "foreground=${device.currentPackageName}, root=${active?.packageName}, " +
+                "rootClass=${active?.className}, children=${active?.childCount}, $focus"
+        }.getOrDefault("Window diagnostics unavailable")
+        runCatching { capture("missing-control-${System.nanoTime()}") }
+        android.util.Log.i("FrameLifecycle", "Visible control labels: $descriptions; $state")
+        error("Control unavailable: $selector; visible controls: $descriptions; $state")
     }
 
     private fun press(label: String) = find(By.desc(label)).click()
