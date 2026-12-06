@@ -280,6 +280,7 @@ fun Library(
         Heading(
             if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
             else if (history) context.getString(R.string.history)
+            else if (favorites) context.getString(R.string.favorites)
             else context.getString(R.string.library)
         ) {
             if (selected.isNotEmpty()) {
@@ -299,7 +300,9 @@ fun Library(
                     Action(Icons.Outlined.MoreVert, context.getString(R.string.library_options)) {
                         menu = true
                     }
-                    DropdownMenu(menu, { menu = false }) {
+                    if (menu) EclipseSheet(onDismiss = { menu = false }) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).verticalScroll(rememberScrollState())) {
+                        Text(context.getString(R.string.library_options), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = FrameSpace.lg))
                         listOf(
                                 context.getString(R.string.import_action),
                                 context.getString(R.string.favorites),
@@ -309,25 +312,25 @@ fun Library(
                                 context.getString(R.string.history),
                             )
                             .forEachIndexed { i, s ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            s +
-                                                if ((i == 1 && favorites) || i == sort + 2) " ✓"
-                                                else ""
-                                        )
-                                    },
-                                    onClick = {
-                                        menu = false
-                                        when (i) {
-                                            0 -> import()
-                                            1 -> favorites = !favorites
-                                            5 -> openHistory()
-                                            else -> sort = i - 2
-                                        }
-                                    },
-                                )
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        .framePressable {
+                                            menu = false
+                                            when (i) {
+                                                0 -> import()
+                                                1 -> favorites = !favorites
+                                                5 -> openHistory()
+                                                else -> sort = i - 2
+                                            }
+                                        }.padding(horizontal = FrameSpace.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(s, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                    if ((i == 1 && favorites) || i == sort + 2)
+                                        Icon(Icons.Outlined.Check, null, tint = Frame.colors.ink)
+                                }
                             }
+                        }
                     }
                 }
             }
@@ -428,7 +431,7 @@ fun Downloads(
             )
         LazyColumn {
             items(visible, key = { it.id }) { job ->
-                Column(Modifier.padding(vertical = 8.dp)) {
+                Column(Modifier.fillMaxWidth().padding(vertical = FrameSpace.sm).frameSurface().padding(FrameSpace.md)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val local = byId[job.id] ?: byId[job.source.removePrefix("media:")]
                         val coverSize = Modifier.size(76.dp)
@@ -464,6 +467,15 @@ fun Downloads(
                         Column(Modifier.weight(1f)) {
                             Label(job.title)
                             Label(job.problem ?: stageText(context, job.stage), 13, true)
+                            val markerColor = when (job.stage) {
+                                Stage.DOWNLOADING, Stage.PAUSED -> Frame.colors.clay
+                                Stage.COMPLETE -> Frame.colors.success
+                                Stage.FAILED, Stage.INTERRUPTED -> Frame.colors.error
+                                else -> Frame.colors.muted
+                            }
+                            val markerAlpha = if (job.stage == Stage.DOWNLOADING) rememberPulseAlpha() else 1f
+                            Spacer(Modifier.height(FrameSpace.xs))
+                            Box(Modifier.size(8.dp).background(markerColor.copy(alpha = markerAlpha), FrameShapes.pill))
                         }
                         if (job.stage == Stage.DOWNLOADING && job.resumable)
                             Action(Icons.Outlined.Pause, context.getString(R.string.pause_action)) {
@@ -555,7 +567,6 @@ fun Downloads(
                             true,
                         )
                     }
-                    HorizontalDivider(color = Frame.colors.line)
                 }
             }
         }
