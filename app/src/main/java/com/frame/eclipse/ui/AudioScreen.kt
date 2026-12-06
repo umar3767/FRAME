@@ -43,6 +43,7 @@ fun AudioScreen(
 ) {
     val context = LocalContext.current
     var sheet by remember { mutableStateOf("") }
+    var eqRequest by remember { mutableIntStateOf(0) }
     var names by remember { mutableStateOf(listOf<String>()) }
     var status by remember { mutableIntStateOf(0) }
     var pos by remember { mutableLongStateOf(controller.currentPosition) }
@@ -112,7 +113,7 @@ fun AudioScreen(
                 tint = if (item.favorite) palette.clay else palette.text,
                 onClick = favorite,
             )
-            Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { sheet = "more" }
+            Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { eqRequest++; sheet = "more" }
         }
         val coverSize = if (sheet == "more") 234.dp else 297.dp
         Spacer(Modifier.height(if (sheet == "more") 12.dp else 40.dp))
@@ -219,8 +220,13 @@ fun AudioScreen(
         Spacer(Modifier.height(32.dp))
     }
     }
-    when (sheet) {
-        "more" -> EclipseSheet(onDismiss = { sheet = "" }) {
+    if (sheet.isNotEmpty()) EclipseSheet(
+        onDismiss = { eqRequest++; sheet = "" },
+        navigateUp = if (sheet == "more") null else ({ sheet = "more" }),
+    ) {
+        key(sheet) {
+            when (sheet) {
+        "more" -> {
             Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).padding(bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(
@@ -235,9 +241,14 @@ fun AudioScreen(
                         .semantics { contentDescription = context.getString(label) }
                         .clickable(enabled = key != "share" || share != null) {
                             when (key) {
-                                "eq" -> command(AudioService.EQ, Bundle()) {
-                                    names = it.getStringArrayList("presets").orEmpty()
-                                    sheet = "eq"
+                                "eq" -> {
+                                    val request = ++eqRequest
+                                    command(AudioService.EQ, Bundle()) {
+                                        if (sheet == "more" && request == eqRequest) {
+                                            names = it.getStringArrayList("presets").orEmpty()
+                                            sheet = "eq"
+                                        }
+                                    }
                                 }
                                 "share" -> { sheet = ""; share?.invoke() }
                                 else -> sheet = key
@@ -253,7 +264,7 @@ fun AudioScreen(
                 }
             }
         }
-        "details" -> EclipseSheet(onDismiss = { sheet = "more" }) {
+        "details" -> {
             Column(Modifier.fillMaxWidth().padding(contentGutter)) {
                 Heading(context.getString(R.string.sand_details))
                 Label(item.title)
@@ -263,16 +274,16 @@ fun AudioScreen(
         }
 
         "speed" ->
-            Choices(
+            ChoiceRows(
                 context.getString(R.string.speed),
                 listOf("0.5×", "0.75×", "1.0×", "1.25×", "1.5×", "2.0×", "3.0×"),
-                { sheet = "more" },
                 selected = controller.playbackParameters.speed.toString() + "×",
             ) {
+                sheet = "more"
                 controller.setPlaybackSpeed(it.removeSuffix("×").toFloat())
             }
         "timer" ->
-            Choices(
+            ChoiceRows(
                 context.getString(R.string.sleep_timer),
                 listOf(
                     context.getString(R.string.turn_off),
@@ -281,8 +292,8 @@ fun AudioScreen(
                     context.getString(R.string.thirty_minutes),
                     context.getString(R.string.sixty_minutes),
                 ),
-                { sheet = "more" },
             ) { s ->
+                sheet = "more"
                 command(
                     AudioService.SLEEP,
                     Bundle().apply { putInt("minutes", s.substringBefore(' ').toIntOrNull() ?: 0) },
@@ -295,11 +306,11 @@ fun AudioScreen(
                 }
             }
         "eq" ->
-            Choices(
+            ChoiceRows(
                 context.getString(R.string.equalizer),
                 listOf(context.getString(R.string.turn_off)) + names,
-                { sheet = "more" },
             ) { s ->
+                sheet = "more"
                 command(AudioService.EQ, Bundle().apply { putInt("preset", names.indexOf(s)) })
             }
         "queue" -> {
@@ -307,9 +318,12 @@ fun AudioScreen(
                 (0 until controller.mediaItemCount).map { i ->
                     (i + 1).toString() + ". " + controller.getMediaItemAt(i).mediaMetadata.title
                 }
-            Choices(context.getString(R.string.queue), queue, { sheet = "more" }, selected = queue.getOrNull(controller.currentMediaItemIndex)) { s ->
+            ChoiceRows(context.getString(R.string.queue), queue, selected = queue.getOrNull(controller.currentMediaItemIndex)) { s ->
+                sheet = "more"
                 controller.seekToDefaultPosition(queue.indexOf(s))
                 controller.play()
+            }
+        }
             }
         }
     }
