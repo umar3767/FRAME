@@ -355,13 +355,30 @@ fun Library(
         }
         Spacer(Modifier.height(12.dp))
         if (visible.isEmpty()) {
-            Notice(
-                if (items.isEmpty()) context.getString(R.string.library_empty)
-                else if (history) context.getString(R.string.history_empty)
-                else context.getString(R.string.no_results)
-            )
-            if (items.isEmpty())
-                TextButton(onClick = import) { Text(context.getString(R.string.import_file)) }
+            Column(
+                Modifier.fillMaxWidth().padding(top = FrameSpace.xxl).frameSurface()
+                    .heightIn(min = 216.dp).padding(FrameSpace.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(if (items.isEmpty()) Icons.Outlined.FolderOpen else Icons.Outlined.Search,
+                    null, tint = Frame.colors.muted, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.height(FrameSpace.lg))
+                Text(
+                    if (items.isEmpty()) context.getString(R.string.library_empty)
+                    else if (history) context.getString(R.string.history_empty)
+                    else context.getString(R.string.no_results),
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                if (items.isEmpty()) {
+                    Spacer(Modifier.height(FrameSpace.lg))
+                    TextButton(onClick = import, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .frameSurface(shape = FrameShapes.control, raised = true, hairline = false)) {
+                        Text(context.getString(R.string.import_file))
+                    }
+                }
+            }
         } else
             LazyVerticalGrid(
                 GridCells.Fixed(if (LocalDensity.current.fontScale > 1.3f) 1 else 2),
@@ -425,10 +442,19 @@ fun Downloads(
             tab = it
         }
         if (visible.isEmpty())
-            Notice(
-                if (tab == 0) context.getString(R.string.no_active)
-                else context.getString(R.string.no_finished)
-            )
+            Column(
+                Modifier.fillMaxWidth().padding(top = FrameSpace.xxl).frameSurface()
+                    .heightIn(min = 216.dp).padding(FrameSpace.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(Icons.Outlined.FileDownload, null, tint = Frame.colors.muted, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.height(FrameSpace.lg))
+                Text(if (tab == 0) context.getString(R.string.no_active)
+                    else context.getString(R.string.no_finished),
+                    style = MaterialTheme.typography.headlineMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
         LazyColumn {
             items(visible, key = { it.id }) { job ->
                 Column(Modifier.fillMaxWidth().padding(vertical = FrameSpace.sm).frameSurface().padding(FrameSpace.md)) {
