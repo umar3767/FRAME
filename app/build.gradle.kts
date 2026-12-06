@@ -12,6 +12,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "com.frame.eclipse"
+        manifestPlaceholders["frameAppLabel"] = "FRAME"
         minSdk = 26
         targetSdk = 36
         versionCode = 12
@@ -21,7 +22,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
-    buildTypes { debug { applicationIdSuffix = ".preview" } }
+    buildTypes {
+        debug {
+            // Only the explicit migration preview uses a different package.
+            // Ordinary preview and final release identities remain unchanged.
+            val sideBySide = providers.gradleProperty("frameSideBySide").orNull == "true"
+            applicationIdSuffix = if (sideBySide) ".sand" else ".preview"
+            manifestPlaceholders["frameAppLabel"] = if (sideBySide) "FRAME SAND" else "FRAME"
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/lib*.so" }
