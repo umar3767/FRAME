@@ -152,11 +152,11 @@ fun Action(
     val content = if (tint == Color.Unspecified) LocalContentColor.current else tint
     Box(
         modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .semantics { role = Role.Button }
-            .framePressable(enabled = enabled, onClick = onClick),
+            .framePressable(enabled = enabled, onClick = onClick)
+            .semantics { role = Role.Button; contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = name,
+        Icon(icon, contentDescription = null,
             modifier = Modifier.size(22.dp),
             tint = if (enabled) content else content.copy(alpha = .38f))
     }
