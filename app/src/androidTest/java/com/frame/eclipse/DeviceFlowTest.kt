@@ -473,7 +473,12 @@ class DeviceFlowTest {
             scrollToAction("Действия с файлом")
             scrollToAction("Таймер сна")
             label("Выключить").click()
-            device.pressBack()
+            // Selection must return to the parent menu before the next input.
+            // Assert both real navigation states; do not replace the Back action with a retry.
+            find(By.desc("Таймер сна"))
+            assertTrue("Back from audio menu was not delivered", device.pressBack())
+            assertTrue("Audio menu did not close", device.wait(Until.gone(By.desc("Закрыть панель")), 12000))
+            find(By.desc("Свернуть плеер"))
             capture("audio")
             scrollToAction("Свернуть плеер")
             val closeControl = find(By.desc("Закрыть аудио"))
