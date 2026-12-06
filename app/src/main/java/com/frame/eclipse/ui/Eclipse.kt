@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -145,33 +146,19 @@ fun Action(
     name: String,
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
+    tint: Color = Color.Unspecified,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val reducedMotion = rememberReducedMotion()
-    val scale by
-        animateFloatAsState(
-            if (pressed && !reducedMotion) FrameMotion.PressScale else 1f,
-            tween(if (pressed) Motion.pressDown else Motion.pressUp, easing = easing),
-            label = "press",
-        )
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interaction,
-        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+    val content = if (tint == Color.Unspecified) LocalContentColor.current else tint
+    Box(
+        modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { role = Role.Button }
+            .framePressable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            icon,
-            contentDescription = name,
-            modifier =
-                Modifier.size(23.dp).graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = if (pressed) FrameMotion.PressAlpha else 1f
-                },
-        )
+        Icon(icon, contentDescription = name,
+            modifier = Modifier.size(22.dp),
+            tint = if (enabled) content else content.copy(alpha = .38f))
     }
 }
 
@@ -210,7 +197,7 @@ fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
             val fill by
                 androidx.compose.animation.animateColorAsState(
                     if (i == selected) Frame.colors.raised else Frame.colors.surface,
-                    tween(Motion.selection, easing = easing),
+                    tween(if (rememberReducedMotion()) 0 else Motion.selection, easing = easing),
                     label = "segment",
                 )
             Box(
