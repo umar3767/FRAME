@@ -4,9 +4,17 @@ mkdir -p evidence
 pkg=com.frame.eclipse.preview
 runner="$pkg.test/androidx.test.runner.AndroidJUnitRunner"
 collect() {
-  adb logcat -d -s FrameEngineTest:I FrameSourceTest:I FrameSourceStatus:I FrameLifecycle:I AndroidRuntime:E > evidence/device.log
+  adb logcat -d -s FrameEngineTest:I FrameSourceTest:I FrameSourceStatus:I FrameLifecycle:I AndroidRuntime:E > evidence/device.log || true
   mkdir -p evidence/screens
   adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
+  # Keep useful fixture-device diagnostics in CI logs even if artifact upload is blocked.
+  if ! grep -Eq '^OK \([1-9][0-9]* tests?\)' evidence/device-tests.txt 2>/dev/null; then
+    echo '::group::Device failure diagnostics'
+    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    adb shell dumpsys power | grep -E 'mWakefulness=|Display Power: state=' || true
+    grep -E 'AndroidRuntime|Visible control labels:' evidence/device.log | tail -n 80 || true
+    echo '::endgroup::'
+  fi
 }
 trap collect EXIT
 adb shell getprop ro.build.fingerprint > evidence/fingerprint.txt
@@ -25,6 +33,10 @@ upgrade_test verifyUpdatedInstall || upgrade_result=1
 adb shell wm density 320
 adb shell wm size 786x1704
 adb shell cmd uimode night yes
+# Disposable emulator only: avoid timeout/lock between test cases, without
+# disabling explicit sleep/wake and background lifecycle tests.
+adb shell settings put system screen_off_timeout 1800000
+adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am force-stop "$pkg"
 adb shell mkdir -p /sdcard/Download/frame-qa
