@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,31 +41,30 @@ fun Home(
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().height(172.dp)) {
-            Arc(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxWidth().height(220.dp)) {
+            if (!sandLight) Arc(Modifier.fillMaxSize())
             Column(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 30.dp),
+                horizontalAlignment = Alignment.Start,
             ) {
                 Text(
                     "FRAME",
-                    letterSpacing = 8.sp,
+                    letterSpacing = 7.sp,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 32.sp,
+                    fontSize = 29.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     context.getString(R.string.tagline),
                     fontSize = 10.sp,
-                    letterSpacing = 3.sp,
+                    letterSpacing = 2.4.sp,
                     color = colors.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.size(42.dp, 1.dp).background(colors.primary))
+                
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(end = 12.dp)) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 20.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceVariant)) {
                 Action(
-                    Icons.Outlined.Settings,
+                    Icons.Outlined.GridView,
                     context.getString(R.string.settings),
                     onClick = settings,
                 )
@@ -73,10 +73,11 @@ fun Home(
         Column(Modifier.padding(horizontal = contentGutter)) {
             Row(
                 Modifier.fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .clip(radius)
-                    .background(colors.surfaceVariant)
-                    .border(1.dp, colors.onSurface.copy(alpha = .08f), radius),
+                    .heightIn(min = 64.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.onSurface.copy(alpha = .08f), RoundedCornerShape(28.dp))
+                    .padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Action(Icons.Outlined.Link, context.getString(R.string.paste_clipboard)) {
@@ -94,7 +95,7 @@ fun Home(
                         KeyboardActions(
                             onGo = {
                                 keyboard?.hide()
-                                resolve()
+                                if (url.isNotBlank()) resolve()
                             }
                         ),
                     decorationBox = { field ->
@@ -105,9 +106,11 @@ fun Home(
                         }
                     },
                 )
-                Action(Icons.Outlined.FileDownload, context.getString(R.string.select_format)) {
-                    keyboard?.hide()
-                    resolve()
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)).background(sandAccent())) {
+                    IconButton(enabled = url.isNotBlank(), onClick = {
+                        keyboard?.hide()
+                        resolve()
+                    }) { Icon(Icons.Outlined.ChevronRight, context.getString(R.string.select_format), tint = colors.onPrimary) }
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -117,8 +120,8 @@ fun Home(
             else
                 Box(
                     Modifier.fillMaxWidth()
-                        .aspectRatio(16f / 9)
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .aspectRatio(353f / 214f)
+                        .clip(RoundedCornerShape(18.dp))
                         .clickable { play(last) }
                 ) {
                     Art(last, Modifier.fillMaxSize())
@@ -192,7 +195,7 @@ fun Section(
             Icon(icon, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(14.dp))
         }
-        Text(title, Modifier.weight(1f), fontSize = if (icon == null) 19.sp else 16.sp)
+        Text(title, Modifier.weight(1f), fontSize = if (icon == null) 19.sp else 15.sp, fontWeight = if (icon == null) FontWeight.SemiBold else FontWeight.Medium)
         Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant)
     }
 }
@@ -323,41 +326,38 @@ fun Library(
                 TextButton(onClick = import) { Text(context.getString(R.string.import_file)) }
         } else
             LazyVerticalGrid(
-                GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.3f) 220.dp else 136.dp),
+                GridCells.Adaptive(if (LocalDensity.current.fontScale > 1.3f) 260.dp else 136.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(visible, key = { it.id }) { item ->
-                    Column(
-                        Modifier.clip(radius)
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(171f / 220f)
+                            .clip(RoundedCornerShape(18.dp))
                             .combinedClickable(
-                                onClick = {
-                                    if (selected.isEmpty()) play(item, visible) else toggle(item.id)
-                                },
+                                onClick = { if (selected.isEmpty()) play(item, visible) else toggle(item.id) },
                                 onLongClick = { toggle(item.id) },
                             )
                     ) {
-                        Box {
-                            Art(item, Modifier.fillMaxWidth().aspectRatio(1.6f))
-                            if (item.id in selected)
-                                Icon(
-                                    Icons.Outlined.CheckCircle,
-                                    context.getString(R.string.media_selected),
-                                    Modifier.align(Alignment.TopEnd).background(colors.surface),
-                                    tint = colors.primary,
-                                )
+                        Art(item, Modifier.fillMaxSize(), corner = 18.dp)
+                        Box(Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xe6201912)))
+                        ))
+                        if (item.id in selected) {
+                            Icon(Icons.Outlined.CheckCircle, context.getString(R.string.media_selected),
+                                Modifier.align(Alignment.TopEnd).padding(12.dp).size(24.dp), tint = Color(0xfffff9f2))
+                        } else {
+                            IconButton(onClick = { actions(item) }, modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
+                                Icon(Icons.Outlined.MoreVert, context.getString(R.string.file_actions), tint = Color(0xfffff9f2))
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Label(item.title)
-                                Label(time(item.duration) + " · " + bytes(item.bytes), 12, true)
-                            }
-                            Action(
-                                Icons.Outlined.MoreVert,
-                                context.getString(R.string.file_actions),
-                            ) {
-                                actions(item)
-                            }
+                        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                            Text(item.title, color = Color(0xfffff9f2), fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(4.dp))
+                            Text(item.fileName.substringAfterLast('.').uppercase() + " · " + time(item.duration),
+                                color = Color(0xffe5d9cd), fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -396,7 +396,7 @@ fun Downloads(
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val local = byId[job.id] ?: byId[job.source.removePrefix("media:")]
-                        val coverSize = Modifier.size(56.dp, 42.dp)
+                        val coverSize = Modifier.size(76.dp)
                         if (local != null) Art(local, coverSize)
                         else {
                             val app = context.applicationContext as com.frame.eclipse.FrameApp
@@ -425,7 +425,7 @@ fun Downloads(
                                     )
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Label(job.title)
                             Label(job.problem ?: stageText(context, job.stage), 13, true)

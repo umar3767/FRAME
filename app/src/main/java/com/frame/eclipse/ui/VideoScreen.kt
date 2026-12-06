@@ -387,19 +387,13 @@ fun VideoScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    Action(Icons.Outlined.Replay10, activity.getString(R.string.seek_back)) {
-                        seek(player.currentPosition - step * 1000L)
-                    }
-                    Action(
+                     Action(
                         if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                         activity.getString(if (playing) R.string.pause_playback else R.string.play),
                     ) {
                         if (player.playWhenReady) pauseVideo() else requestPlay()
                     }
-                    Action(Icons.Outlined.Forward10, activity.getString(R.string.seek_forward)) {
-                        seek(player.currentPosition + step * 1000L)
-                    }
-                }
+                 }
                 Spacer(Modifier.weight(1f))
                 error?.let {
                     TextButton(

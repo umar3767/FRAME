@@ -13,6 +13,9 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -349,8 +352,8 @@ class MainActivity : ComponentActivity() {
             }
             SideEffect {
                 val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                bars.isAppearanceLightStatusBars = !dark && route != "video"
-                bars.isAppearanceLightNavigationBars = !dark && route != "video"
+                bars.isAppearanceLightStatusBars = !dark && route !in listOf("video", "audio")
+                bars.isAppearanceLightNavigationBars = !dark && route !in listOf("video", "audio")
             }
             Surface(
                 Modifier.fillMaxSize(),
@@ -359,6 +362,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(
                     Modifier.fillMaxSize()
+                        .background(sandBackground())
                         .then(if (route == "video") Modifier else Modifier.safeDrawingPadding())
                 ) {
                     Column(Modifier.fillMaxSize()) {
@@ -393,6 +397,16 @@ class MainActivity : ComponentActivity() {
                                             { close() },
                                             { work { dao.favorite(audio.id) } },
                                             ::notify,
+                                            seekStep = prefs[Preferences.seek] ?: 10,
+                                            share = {
+                                                val uri = app.media.share(audio)
+                                                startActivity(Intent.createChooser(
+                                                    Intent(Intent.ACTION_SEND).setType(audio.mime)
+                                                        .putExtra(Intent.EXTRA_STREAM, uri)
+                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                        .apply { clipData = ClipData.newRawUri("FRAME", uri) },
+                                                    null))
+                                            },
                                         )
                                     else Notice(getString(R.string.no_audio))
                                 else ->
@@ -499,57 +513,28 @@ class MainActivity : ComponentActivity() {
                                         audioId = null
                                     }
                                 }
-                            BoxWithConstraints(
-                                Modifier.fillMaxWidth().height(64.dp).selectableGroup()
-                            ) {
+                            if (route.isEmpty() || route == "history") {
                                 Row(
-                                    Modifier.fillMaxSize(),
+                                    Modifier.fillMaxWidth().padding(horizontal = contentGutter, vertical = 8.dp)
+                                        .height(64.dp).clip(RoundedCornerShape(24.dp))
+                                        .background(colors.surface).padding(8.dp).selectableGroup(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    listOf(
-                                            Icons.Outlined.Home,
-                                            Icons.Outlined.SmartDisplay,
-                                            Icons.Outlined.FileDownload,
-                                        )
+                                    listOf(Icons.Outlined.Home, Icons.Outlined.FolderOpen, Icons.Outlined.FileDownload)
                                         .forEachIndexed { i, icon ->
-                                            Box(
-                                                Modifier.weight(1f),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Action(
-                                                    icon,
-                                                    listOf(
-                                                        getString(R.string.home),
-                                                        getString(R.string.library),
-                                                        getString(R.string.downloads),
-                                                    )[i],
-                                                    modifier =
-                                                        Modifier.semantics {
-                                                            selected = tab == i && route.isEmpty()
-                                                            role = Role.Tab
-                                                        },
-                                                ) {
-                                                    route = ""
-                                                    tab = i
-                                                }
+                                            val active = tab == i
+                                            Box(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(24.dp))
+                                                .then(if (active) Modifier.background(sandAccent()) else Modifier)
+                                                .selectable(active, role = Role.Tab) { route = ""; tab = i },
+                                                contentAlignment = Alignment.Center) {
+                                                Icon(icon, listOf(getString(R.string.home), getString(R.string.library),
+                                                    getString(R.string.downloads))[i],
+                                                    tint = if (active) colors.onPrimary else colors.onSurface,
+                                                    modifier = Modifier.size(24.dp))
                                             }
                                         }
                                 }
-                                val width = maxWidth / 3
-                                val offset =
-                                    animateDpAsState(
-                                        width * tab + width / 2 - 14.dp,
-                                        tween(Motion.tab, easing = easing),
-                                        label = "tab",
-                                    )
-                                Box(
-                                    Modifier.align(Alignment.BottomStart)
-                                        .offset {
-                                            IntOffset(offset.value.roundToPx(), (-6).dp.roundToPx())
-                                        }
-                                        .size(28.dp, 2.dp)
-                                        .background(colors.primary)
-                                )
                             }
                         }
                     }

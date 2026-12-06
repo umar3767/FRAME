@@ -59,7 +59,7 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
             val dismissLabel = stringResource(com.frame.eclipse.R.string.close_panel)
             Box(
                 Modifier.fillMaxSize()
-                    .graphicsLayer { alpha = .45f * (1f - fraction.value) }
+                    .graphicsLayer { alpha = .28f * (1f - fraction.value) }
                     .background(Color.Black)
                     .semantics { contentDescription = dismissLabel }
                     .clickable(
@@ -85,7 +85,7 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
                                 true
                             }
                         },
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = colors.surface,
                 contentColor = colors.onSurface,
             ) {
@@ -105,7 +105,7 @@ fun EclipseSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
-                            Modifier.size(32.dp, 3.dp)
+                            Modifier.size(39.dp, 4.dp)
                                 .background(
                                     colors.onSurfaceVariant.copy(alpha = .45f),
                                     RoundedCornerShape(2.dp),

@@ -3,6 +3,17 @@ package com.frame.eclipse.ui
 import android.os.Bundle
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -25,6 +36,8 @@ fun AudioScreen(
     collapse: () -> Unit,
     favorite: () -> Unit,
     notify: (String) -> Unit,
+    seekStep: Int = 10,
+    share: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var sheet by remember { mutableStateOf("") }
@@ -32,6 +45,18 @@ fun AudioScreen(
     var status by remember { mutableIntStateOf(0) }
     var pos by remember { mutableLongStateOf(controller.currentPosition) }
     var drag by remember { mutableStateOf<Float?>(null) }
+    var feedback by remember { mutableStateOf("") }
+    var feedbackEpoch by remember { mutableIntStateOf(0) }
+    val ink = Color(0xfffff9f2)
+    val muted = Color(0xffe3d8cd)
+    fun seekBy(direction: Int): Boolean {
+        if (!controller.isCurrentMediaItemSeekable || item.duration <= 0) return false
+        controller.seekTo((controller.currentPosition + direction * seekStep * 1000L).coerceIn(0L, item.duration))
+        feedback = context.getString(if (direction < 0) R.string.seek_negative else R.string.seek_positive, seekStep)
+        feedbackEpoch++
+        return true
+    }
+    LaunchedEffect(feedbackEpoch) { if (feedback.isNotEmpty()) { delay(650); feedback = "" } }
     val listener = remember {
         object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
@@ -63,30 +88,48 @@ fun AudioScreen(
             ContextCompat.getMainExecutor(context),
         )
     }
+    CompositionLocalProvider(LocalContentColor provides ink) {
     Column(
         Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xff615952), Color(0xff292421))))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = contentGutter),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Action(
                 Icons.Outlined.KeyboardArrowDown,
                 context.getString(R.string.collapse_player),
                 onClick = collapse,
             )
+            Spacer(Modifier.weight(1f))
             Action(
                 if (item.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                 context.getString(R.string.favorites),
                 onClick = favorite,
             )
+            Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { sheet = "more" }
         }
-        Spacer(Modifier.height(20.dp))
-        Art(item, Modifier.widthIn(max = 300.dp).fillMaxWidth(.9f).aspectRatio(1f))
-        Spacer(Modifier.height(20.dp))
-        Label(item.title, 21)
-        Label(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), 13, true)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(40.dp))
+        Box(Modifier.widthIn(max = 297.dp).fillMaxWidth(.9f).aspectRatio(1f)
+            .clip(RoundedCornerShape(42.dp))
+            .pointerInput(item.id, seekStep) {
+                detectTapGestures(onDoubleTap = { tap -> seekBy(if (tap.x < size.width / 2f) -1 else 1) })
+            }.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(context.getString(R.string.seek_back)) { seekBy(-1) },
+                    CustomAccessibilityAction(context.getString(R.string.seek_forward)) { seekBy(1) },
+                )
+            }, contentAlignment = Alignment.Center) {
+            Art(item, Modifier.fillMaxSize(), corner = 42.dp)
+            if (feedback.isNotEmpty()) Text(feedback, color = ink,
+                modifier = Modifier.background(Color.Black.copy(alpha = .65f), RoundedCornerShape(16.dp)).padding(12.dp))
+        }
+        Spacer(Modifier.height(36.dp))
+        Text(item.title, fontSize = 24.sp, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(8.dp))
+        Text(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), fontSize = 12.sp, color = muted)
+        Spacer(Modifier.height(64.dp))
         Timeline(
             drag ?: pos.coerceIn(0, item.duration).toFloat(),
             { drag = it },
@@ -95,11 +138,13 @@ fun AudioScreen(
                 drag?.let { controller.seekTo(it.toLong()) }
                 drag = null
             },
+            ink = ink,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label(time(drag?.toLong() ?: pos), 12, true)
-            Label(time(item.duration), 12, true)
+            Text(time(drag?.toLong() ?: pos), fontSize = 12.sp, color = muted)
+            Text(time(item.duration), fontSize = 12.sp, color = muted)
         }
+        Spacer(Modifier.height(20.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -120,7 +165,8 @@ fun AudioScreen(
                     onClick = {
                         if (controller.isPlaying) controller.pause() else controller.play()
                     },
-                    modifier = Modifier.size(58.dp),
+                    modifier = Modifier.size(75.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink, contentColor = Color(0xff39291f)),
                 ) {
                     Icon(
                         if (controller.isPlaying) Icons.Outlined.Pause
@@ -153,32 +199,56 @@ fun AudioScreen(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Action(Icons.Outlined.Replay10, context.getString(R.string.seek_back_ten)) {
-                controller.seekBack()
-            }
-            Action(Icons.Outlined.Speed, context.getString(R.string.speed)) { sheet = "speed" }
-            Action(Icons.Outlined.Equalizer, context.getString(R.string.equalizer)) {
-                command(AudioService.EQ, Bundle()) {
-                    names = it.getStringArrayList("presets").orEmpty()
-                    sheet = "eq"
-                }
-            }
-            Action(Icons.Outlined.Bedtime, context.getString(R.string.sleep_timer)) {
-                sheet = "timer"
-            }
-            Action(Icons.Outlined.QueueMusic, context.getString(R.string.queue)) { sheet = "queue" }
-            Action(Icons.Outlined.Forward10, context.getString(R.string.seek_forward_ten)) {
-                controller.seekForward()
-            }
-        }
+        Spacer(Modifier.height(32.dp))
+    }
     }
     when (sheet) {
+        "more" -> EclipseSheet(onDismiss = { sheet = "" }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(
+                    Triple(Icons.Outlined.Speed, R.string.speed, "speed"),
+                    Triple(Icons.Outlined.Equalizer, R.string.equalizer, "eq"),
+                    Triple(Icons.Outlined.Bedtime, R.string.sleep_timer, "timer"),
+                    Triple(Icons.Outlined.QueueMusic, R.string.queue, "queue"),
+                    Triple(Icons.Outlined.Share, R.string.share_file, "share"),
+                    Triple(Icons.Outlined.Info, R.string.sand_details, "details"),
+                ).forEach { (icon, label, key) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.surfaceVariant)
+                        .clickable(enabled = key != "share" || share != null) {
+                            when (key) {
+                                "eq" -> command(AudioService.EQ, Bundle()) {
+                                    names = it.getStringArrayList("presets").orEmpty()
+                                    sheet = "eq"
+                                }
+                                "share" -> { sheet = ""; share?.invoke() }
+                                else -> sheet = key
+                            }
+                        }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(icon, null, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Text(context.getString(label), Modifier.weight(1f), fontSize = 15.sp)
+                        if (key == "speed") Text("${controller.playbackParameters.speed}×", fontSize = 13.sp)
+                        Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+        "details" -> EclipseSheet(onDismiss = { sheet = "more" }) {
+            Column(Modifier.fillMaxWidth().padding(contentGutter)) {
+                Heading(context.getString(R.string.sand_details))
+                Label(item.title)
+                Label(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), 13, true)
+                Label(time(item.duration), 13, true)
+            }
+        }
+
         "speed" ->
             Choices(
                 context.getString(R.string.speed),
                 listOf("0.5×", "0.75×", "1.0×", "1.25×", "1.5×", "2.0×", "3.0×"),
-                { sheet = "" },
+                { sheet = "more" },
             ) {
                 controller.setPlaybackSpeed(it.removeSuffix("×").toFloat())
             }
@@ -192,7 +262,7 @@ fun AudioScreen(
                     context.getString(R.string.thirty_minutes),
                     context.getString(R.string.sixty_minutes),
                 ),
-                { sheet = "" },
+                { sheet = "more" },
             ) { s ->
                 command(
                     AudioService.SLEEP,
@@ -209,7 +279,7 @@ fun AudioScreen(
             Choices(
                 context.getString(R.string.equalizer),
                 listOf(context.getString(R.string.turn_off)) + names,
-                { sheet = "" },
+                { sheet = "more" },
             ) { s ->
                 command(AudioService.EQ, Bundle().apply { putInt("preset", names.indexOf(s)) })
             }
@@ -218,7 +288,7 @@ fun AudioScreen(
                 (0 until controller.mediaItemCount).map { i ->
                     (i + 1).toString() + ". " + controller.getMediaItemAt(i).mediaMetadata.title
                 }
-            Choices(context.getString(R.string.queue), queue, { sheet = "" }) { s ->
+            Choices(context.getString(R.string.queue), queue, { sheet = "more" }) { s ->
                 controller.seekToDefaultPosition(queue.indexOf(s))
                 controller.play()
             }

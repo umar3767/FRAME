@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -83,25 +85,33 @@ fun PreferencesScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = contentGutter)
     ) {
-        Heading(section.ifEmpty { context.getString(R.string.settings) }) {
-            Action(Icons.Outlined.Close, context.getString(R.string.back)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Action(Icons.Outlined.ChevronLeft, context.getString(R.string.back)) {
                 if (section.isEmpty()) back() else section = ""
             }
+            Text(section.ifEmpty { context.getString(R.string.settings) },
+                fontSize = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
+        Spacer(Modifier.height(16.dp))
         when (section) {
             "" ->
                 listOf(
                         R.string.downloads to Icons.Outlined.FileDownload,
-                        R.string.player to Icons.Outlined.PlayCircleOutline,
-                        R.string.appearance to Icons.Outlined.Contrast,
                         R.string.storage to Icons.Outlined.Storage,
+                        R.string.player to Icons.Outlined.PlayArrow,
+                        R.string.appearance to Icons.Outlined.Bedtime,
                         R.string.updates to Icons.Outlined.SystemUpdate,
                         R.string.about to Icons.Outlined.Info,
                     )
                     .forEach { (title, icon) ->
                         val name = context.getString(title)
-                        Section(name, icon) { section = name }
-                        HorizontalDivider(color = colors.onSurface.copy(alpha = .08f))
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                            .background(sandPanel())
+                            .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(18.dp))
+                            .padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Section(name, icon) { section = name }
+                        }
+                        Spacer(Modifier.height(12.dp))
                     }
             context.getString(R.string.downloads) -> {
                 Row(

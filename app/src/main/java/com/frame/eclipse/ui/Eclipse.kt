@@ -44,19 +44,38 @@ private val Dark =
     )
 private val Light =
     lightColorScheme(
-        background = Color(0xfff4f2ef),
-        surface = Color.White,
-        surfaceVariant = Color(0xffeae7e2),
-        primary = Color(0xff806b53),
-        onPrimary = Color.White,
-        onSurface = Color(0xff171715),
-        onBackground = Color(0xff171715),
-        onSurfaceVariant = Color(0xff62605d),
-        error = Color(0xffa33c32),
+        background = Color(0xffede2d8),
+        surface = Color(0xfff3eae1),
+        surfaceVariant = Color(0xffe6d8cb),
+        primary = Color(0xff39291f),
+        onPrimary = Color(0xfffff9f2),
+        onSurface = Color(0xff211b16),
+        onBackground = Color(0xff211b16),
+        onSurfaceVariant = Color(0xff74665b),
+        outline = Color(0xff74665b),
+        outlineVariant = Color(0xffd9c9bb),
+        error = Color(0xffa14435),
     )
 val colors
     @Composable get() = MaterialTheme.colorScheme
 val radius = RoundedCornerShape(12.dp)
+val sandLight: Boolean
+    @Composable get() = colors.background == Light.background
+
+@Composable
+fun sandBackground(): Brush =
+    if (sandLight) Brush.verticalGradient(listOf(Color(0xfff2e8df), Color(0xffe9ddd2)))
+    else Brush.verticalGradient(listOf(colors.background, colors.background))
+
+@Composable
+fun sandAccent(): Brush =
+    if (sandLight) Brush.verticalGradient(listOf(Color(0xff66503d), Color(0xff39291f)))
+    else Brush.verticalGradient(listOf(colors.primary, colors.primary))
+
+@Composable
+fun sandPanel(): Brush =
+    if (sandLight) Brush.verticalGradient(listOf(Color(0xfff3eae2), Color(0xffe8dace)))
+    else Brush.verticalGradient(listOf(colors.surface, colors.surfaceVariant))
 val contentGutter: Dp
     @Composable
     get() {
@@ -124,8 +143,11 @@ fun Timeline(
     onValueChange: (Float) -> Unit,
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChangeFinished: () -> Unit,
+    ink: Color = Color.Unspecified,
 ) {
     val name = LocalContext.current.getString(com.frame.eclipse.R.string.playback_position)
+    val active = if (ink == Color.Unspecified) colors.primary else ink
+    val inactive = if (ink == Color.Unspecified) colors.onSurface.copy(alpha = .24f) else ink.copy(alpha = .30f)
     Slider(
         value = value,
         onValueChange = onValueChange,
@@ -135,8 +157,8 @@ fun Timeline(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = name },
         thumb = {
             Spacer(
-                Modifier.size(10.dp)
-                    .background(colors.primary, androidx.compose.foundation.shape.CircleShape)
+                Modifier.size(14.dp)
+                    .background(active, androidx.compose.foundation.shape.CircleShape)
             )
         },
         track = {
@@ -145,11 +167,11 @@ fun Timeline(
                     .coerceIn(0f, 1f)
             Box(
                 Modifier.fillMaxWidth()
-                    .height(3.dp)
+                    .height(4.dp)
                     .clip(radius)
-                    .background(colors.onSurface.copy(alpha = .24f))
+                    .background(inactive)
             ) {
-                Spacer(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(colors.primary))
+                Spacer(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(active))
             }
         },
     )
@@ -209,7 +231,7 @@ fun Heading(title: String, action: @Composable RowScope.() -> Unit = {}) {
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Medium)
+        Text(title, Modifier.weight(1f), fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
         action()
     }
 }
@@ -219,28 +241,27 @@ fun Segments(labels: List<String>, selected: Int, select: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .selectableGroup()
-            .clip(radius)
-            .background(colors.surface)
-            .padding(3.dp)
+            .padding(vertical = 3.dp)
     ) {
         labels.forEachIndexed { i, s ->
             val fill by
                 androidx.compose.animation.animateColorAsState(
-                    if (i == selected) colors.primary else Color.Transparent,
+                    if (i == selected) colors.primary else colors.surface,
                     tween(Motion.selection, easing = easing),
                     label = "segment",
                 )
             Box(
                 Modifier.weight(1f)
+                    .padding(horizontal = 3.dp)
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(fill)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (i == selected && sandLight) sandAccent() else Brush.verticalGradient(listOf(fill, fill)))
                     .selectable(i == selected, role = Role.Tab) { select(i) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     s,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     color = if (i == selected) colors.onPrimary else colors.onSurfaceVariant,
                 )
             }
@@ -295,14 +316,14 @@ fun time(ms: Long): String {
 @Composable fun bytes(n: Long) = Formatter.formatFileSize(LocalContext.current, n)
 
 @Composable
-fun Art(item: Media, modifier: Modifier = Modifier, cover: Boolean = true) {
+fun Art(item: Media, modifier: Modifier = Modifier, cover: Boolean = true, corner: Dp = 12.dp) {
     val app = LocalContext.current.applicationContext as FrameApp
     val bitmap by
         produceState<android.graphics.Bitmap?>(app.covers.cached(item.id), item.id) {
             if (value == null) value = app.covers.get(item, app.media.file(item))
         }
     Box(
-        modifier.clip(RoundedCornerShape(12.dp)).background(colors.surfaceVariant),
+        modifier.clip(RoundedCornerShape(corner)).background(colors.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         val image = bitmap
@@ -311,7 +332,7 @@ fun Art(item: Media, modifier: Modifier = Modifier, cover: Boolean = true) {
                 image.asImageBitmap(),
                 null,
                 Modifier.fillMaxSize(),
-                contentScale = if (cover) ContentScale.Crop else ContentScale.Fit,
+                contentScale = if (cover && !(item.video && image.height > image.width)) ContentScale.Crop else ContentScale.Fit,
             )
         else
             Icon(
@@ -329,10 +350,10 @@ fun MediaRow(item: Media, play: () -> Unit, menu: @Composable () -> Unit = {}) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Art(item, Modifier.size(64.dp, 44.dp))
+        Art(item, Modifier.size(68.dp))
         Column(Modifier.weight(1f)) {
             Label(item.title)
-            Label(time(item.duration) + " · " + bytes(item.bytes), 12, true)
+            Label(item.fileName.substringAfterLast('.').uppercase() + " · " + time(item.duration) + " · " + bytes(item.bytes), 12, true)
         }
         menu()
     }
@@ -340,5 +361,5 @@ fun MediaRow(item: Media, play: () -> Unit, menu: @Composable () -> Unit = {}) {
 
 @Composable
 fun Notice(text: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp)) { Label(text, 14, true) }
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(18.dp)).background(colors.surface).padding(16.dp)) { Label(text, 14, true) }
 }
