@@ -287,13 +287,15 @@ class MainActivity : ComponentActivity() {
         val audio = items.find { it.id == audioId }
         val video = items.find { it.id == videoId }
         var previousRoute by remember { mutableStateOf(route) }
+        val reducedMotion = rememberReducedMotion()
         val playerFade =
-            remember(route) {
-                Animatable(if (route == "audio" || previousRoute == "audio") 0f else 1f)
+            remember(route, reducedMotion) {
+                Animatable(if (!reducedMotion && (route == "audio" || previousRoute == "audio")) 0f else 1f)
             }
-        LaunchedEffect(route) {
+        LaunchedEffect(route, reducedMotion) {
             previousRoute = route
-            if (playerFade.value < 1f)
+            if (reducedMotion) playerFade.snapTo(1f)
+            else if (playerFade.value < 1f)
                 playerFade.animateTo(1f, tween(Motion.player, easing = easing))
         }
         val holder = rememberSaveableStateHolder()
@@ -589,7 +591,9 @@ class MainActivity : ComponentActivity() {
                 replacement?.let { s ->
                     AlertDialog(
                         onDismissRequest = { replacement = null },
-                        title = { Text(getString(R.string.replace_link)) },
+                        title = { Text(getString(R.string.replace_link), style = MaterialTheme.typography.titleLarge) },
+                        shape = FrameShapes.card,
+                        containerColor = colors.surface,
                         confirmButton = {
                             TextButton(
                                 onClick = {
@@ -680,7 +684,9 @@ class MainActivity : ComponentActivity() {
                 renameId?.let { id ->
                     AlertDialog(
                         onDismissRequest = { renameId = null },
-                        title = { Text(getString(R.string.library_name)) },
+                        title = { Text(getString(R.string.library_name), style = MaterialTheme.typography.titleLarge) },
+                        shape = FrameShapes.card,
+                        containerColor = colors.surface,
                         text = {
                             OutlinedTextField(newTitle, { newTitle = it }, singleLine = true)
                         },
@@ -706,7 +712,9 @@ class MainActivity : ComponentActivity() {
                     val remove = items.filter { it.id in deleted }
                     AlertDialog(
                         onDismissRequest = { deleted = arrayListOf() },
-                        title = { Text(getString(R.string.delete_from_library)) },
+                        title = { Text(getString(R.string.delete_from_library), style = MaterialTheme.typography.titleLarge) },
+                        shape = FrameShapes.card,
+                        containerColor = colors.surface,
                         text = {
                             Text(
                                 resources.getQuantityString(
