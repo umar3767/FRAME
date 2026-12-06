@@ -43,10 +43,15 @@ class DeviceFlowTest {
         Configurator.getInstance().waitForIdleTimeout = previousIdle
     }
 
-    private fun find(selector: BySelector): UiObject2 =
-        requireNotNull(device.wait(Until.findObject(selector), 12000)) {
-            "Control unavailable: $selector"
-        }
+    private fun find(selector: BySelector): UiObject2 {
+        val target = device.wait(Until.findObject(selector), 12000)
+        if (target != null) return target
+        // Evidence is restricted to this instrumented test environment and fixture media.
+        val descriptions = device.findObjects(By.descMatches(java.util.regex.Pattern.compile(".+")))
+            .mapNotNull { it.contentDescription }.distinct()
+        android.util.Log.i("FrameLifecycle", "Visible control labels: " + descriptions.joinToString().take(2000))
+        error("Control unavailable: $selector; visible controls: " + descriptions.joinToString().take(1500))
+    }
 
     private fun press(label: String) = find(By.desc(label)).click()
 
@@ -327,6 +332,11 @@ class DeviceFlowTest {
             withTimeout(10000) { while (device.displayWidth <= device.displayHeight) delay(100) }
             label(video.title)
             find(By.desc("Воспроизвести"))
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView as ViewGroup
+                val player = requireNotNull(root.descendants.filterIsInstance<PlayerView>().first().player)
+                assertFalse("Paused video resumed after rotation", player.playWhenReady)
+            }
             capture("video-landscape")
             device.setOrientationNatural()
             withTimeout(10000) { while (device.displayWidth >= device.displayHeight) delay(100) }
@@ -440,8 +450,12 @@ class DeviceFlowTest {
             device.pressBack()
             capture("audio")
             scrollToAction("Свернуть плеер")
-            find(By.desc("Закрыть аудио"))
+            val closeControl = find(By.desc("Закрыть аудио"))
+            assertTrue("Close action must be independently clickable", closeControl.isClickable)
             capture("mini")
+            closeControl.click()
+            assertTrue("Mini-player did not close", device.wait(Until.gone(By.desc("Закрыть аудио")), 12000))
+            assertNotNull("Closing the player deleted media", dao.find(audio.id))
             press("Главная")
             press("Настройки")
             label("Внешний вид").click()
