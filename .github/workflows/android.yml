@@ -12,13 +12,15 @@ jobs:
   android:
     permissions:
       actions: read
-      contents: read
+      # Needed only for the guarded private preview fallback below.
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 130
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Reserve disk space on the ephemeral runner
         shell: bash
         run: |
@@ -53,7 +55,8 @@ jobs:
       - run: tools/build-preview.sh
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: tools/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk com.frame.eclipse.preview evidence/package
+      - id: verify_preview
+        run: tools/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk com.frame.eclipse.preview evidence/package
       # Keep the complete validation pipeline on one runner: artifact storage
       # outages must not prevent the device/upgrade/source tests from executing.
       - run: tools/build-upgrade-baseline.sh
@@ -79,7 +82,8 @@ jobs:
             echo '::error::Insufficient runner disk for Android image, userdata and tests (need 14 GiB free before installation).'
             exit 1
           fi
-      - uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+      - id: device_validation
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
         with:
           api-level: 35
           arch: x86_64
@@ -117,7 +121,8 @@ jobs:
             fi
           done
       # Publication is still a required check; do not ignore upload failure.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - id: upload_preview
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: FRAME-preview
@@ -150,3 +155,35 @@ jobs:
           name: build-reports
           path: app/build/reports
           retention-days: 7
+
+      # A private prerelease is an alternative owner delivery channel, not a final
+      # release or a substitute for authorized-source / signing / real-device gates.
+      # Only use it when the exact tested APK cannot be delivered as an artifact.
+      - name: Deliver tested SAND preview through private Releases if artifact upload fails
+        if: ${{ !cancelled() && github.repository == 'umar3767/FRAME' && github.ref == 'refs/heads/feature/frame-sand' && steps.verify_preview.outcome == 'success' && steps.device_validation.outcome == 'success' && steps.upload_preview.outcome == 'failure' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          grep -Eq '^OK \(20 tests\)' evidence/device-tests.txt
+          grep -Eq '^OK \(1 test\)' evidence/preparePreviousInstall.txt
+          grep -Eq '^OK \(1 test\)' evidence/verifyUpdatedInstall.txt
+          sha256sum --check evidence/installed-sha256.txt
+          cmp apks/app-debug.apk app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p private-preview
+          cp apks/app-debug.apk private-preview/FRAME-SAND-preview.apk
+          tools/verify-apk.sh private-preview/FRAME-SAND-preview.apk com.frame.eclipse.preview private-preview
+          python3 -m zipfile -c private-preview/FRAME-SAND-QA.zip evidence/screens evidence/launch.png evidence/startup.txt evidence/device-tests.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json
+          tag="sand-preview-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          cat > private-preview/notes.md <<'NOTES'
+          **PREVIEW — не финальный релиз.** Пакет com.frame.eclipse.preview.
+          APK проверен на эмуляторе; реальные скриншоты и отчёты приложены.
+          Внешние источники, визуальная приёмка и проверка на телефоне остаются отдельными обязательными условиями.
+          Подпись отладочная. Проверка обновления выполнена с одинаковым сертификатом на CI, а не с сертификатом установленного у владельца APK.
+          Если Android откажется обновлять приложение из-за подписи, не удаляйте старую версию и её данные.
+          NOTES
+          printf '\nCommit: %s\nCI: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> private-preview/notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "FRAME SAND — preview $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT" --notes-file private-preview/notes.md private-preview/FRAME-SAND-preview.apk private-preview/SHA256SUMS.txt private-preview/signature.txt private-preview/manifest.txt private-preview/FRAME-SAND-QA.zip
+          printf 'Private preview: %s/%s/releases/tag/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$tag"
