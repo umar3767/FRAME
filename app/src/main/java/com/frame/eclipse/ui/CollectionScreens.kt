@@ -45,8 +45,25 @@ fun Home(
     val keyboard = LocalSoftwareKeyboardController.current
     val linkFocus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().height(220.dp)) {
-            if (!sandLight) Arc(Modifier.fillMaxSize())
+        BoxWithConstraints(Modifier.fillMaxWidth().height(230.dp)) {
+            if (sandLight) {
+                // Exact isolated Figma artwork, not a screenshot of the application.
+                val relief = remember(context.resources) {
+                    context.resources.openRawResource(R.raw.sand_brand_relief)
+                        .bufferedReader().use { reader ->
+                            val bytes = android.util.Base64.decode(reader.readText(), android.util.Base64.DEFAULT)
+                            requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                                .asImageBitmap()
+                        }
+                }
+                Image(
+                    relief, contentDescription = null,
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = 50.dp)
+                        .fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                        .height(maxWidth * (230f / 393f)),
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                )
+            } else Arc(Modifier.fillMaxSize())
             Column(
                 Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 30.dp),
                 horizontalAlignment = Alignment.Start,
