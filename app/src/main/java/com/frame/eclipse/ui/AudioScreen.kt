@@ -108,12 +108,14 @@ fun AudioScreen(
             Action(
                 if (item.favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
                 context.getString(R.string.favorites),
+                tint = if (item.favorite) palette.clay else palette.text,
                 onClick = favorite,
             )
             Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { sheet = "more" }
         }
-        Spacer(Modifier.height(40.dp))
-        Box(Modifier.widthIn(max = 297.dp).fillMaxWidth().aspectRatio(1f)
+        val coverSize = if (sheet == "more") 234.dp else 297.dp
+        Spacer(Modifier.height(if (sheet == "more") 12.dp else 40.dp))
+        Box(Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f)
             .clip(FrameShapes.card)
             .semantics {
                 customActions = listOf(
@@ -132,7 +134,7 @@ fun AudioScreen(
             if (feedback.isNotEmpty()) Text(feedback, color = palette.onInk,
                 modifier = Modifier.background(palette.ink, FrameShapes.control).padding(FrameSpace.md))
         }
-        Spacer(Modifier.height(36.dp))
+        Spacer(Modifier.height(if (sheet == "more") 16.dp else 36.dp))
         Text(item.title, style = MaterialTheme.typography.headlineMedium, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
         Text(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), style = MaterialTheme.typography.bodySmall, color = muted)
@@ -168,12 +170,12 @@ fun AudioScreen(
                 Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous)) {
                     controller.seekToPrevious()
                 }
-                FilledIconButton(
-                    onClick = {
-                        if (controller.isPlaying) controller.pause() else controller.play()
-                    },
-                    modifier = Modifier.size(75.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = palette.ink, contentColor = palette.onInk),
+                Box(
+                    Modifier.size(75.dp).clip(FrameShapes.pill).background(palette.ink)
+                        .framePressable {
+                            if (controller.isPlaying) controller.pause() else controller.play()
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         if (controller.isPlaying) Icons.Outlined.Pause
@@ -181,6 +183,8 @@ fun AudioScreen(
                         context.getString(
                             if (controller.isPlaying) R.string.pause_playback else R.string.play
                         ),
+                        modifier = Modifier.size(25.dp),
+                        tint = palette.onInk,
                     )
                 }
                 Action(
