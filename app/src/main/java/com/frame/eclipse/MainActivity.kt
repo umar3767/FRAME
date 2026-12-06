@@ -490,21 +490,30 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         if (route !in listOf("audio", "video")) {
-                            if (audio != null)
+                            if (audio != null && (route.isEmpty() || route == "history"))
+                                Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter)
+                                    .clip(RoundedCornerShape(20.dp)).background(colors.surface)
+                                    .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(20.dp))) {
+                                val miniPosition by produceState(0L, audio.id, controller) {
+                                    while (true) {
+                                        value = controller?.currentPosition ?: 0L
+                                        delay(250)
+                                    }
+                                }
                                 Row(
-                                    Modifier.fillMaxWidth()
-                                        .heightIn(min = 60.dp)
-                                        .background(colors.surfaceVariant)
+                                    Modifier.fillMaxWidth().heightIn(min = 70.dp)
                                         .clickable {
                                             returnRoute.value = route
                                             route = "audio"
-                                        }
-                                        .padding(horizontal = 12.dp),
+                                        }.padding(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Art(audio, Modifier.size(40.dp))
+                                    Art(audio, Modifier.size(56.dp))
                                     Spacer(Modifier.width(12.dp))
-                                    Label(audio.title, modifier = Modifier.weight(1f))
+                                    Column(Modifier.weight(1f)) {
+                                        Label(audio.title, 14)
+                                        Label(time(miniPosition) + " / " + time(audio.duration), 12, true)
+                                    }
                                     Action(
                                         if (playing) Icons.Outlined.Pause
                                         else Icons.Outlined.PlayArrow,
@@ -522,6 +531,10 @@ class MainActivity : ComponentActivity() {
                                         audioId = null
                                     }
                                 }
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(2.dp)) {
+                                    Box(Modifier.fillMaxWidth((miniPosition.toFloat() / audio.duration.coerceAtLeast(1)).coerceIn(0f, 1f)).fillMaxHeight().background(colors.primary))
+                                }
+                            }
                             if (route.isEmpty() || route == "history") {
                                 Row(
                                     Modifier.fillMaxWidth().padding(horizontal = contentGutter, vertical = 8.dp)

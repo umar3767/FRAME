@@ -222,4 +222,22 @@
   <string name="sand_playlist">Плейлист</string>
   <string name="sand_quality">Качество</string>
   <string name="sand_format">Формат</string>
+  <string name="sand_download_settings">Скачивание</string>
+  <string name="sand_storage">Хранилище</string>
+  <string name="sand_playback">Воспроизведение</string>
+  <string name="sand_network">СЕТЬ</string>
+  <string name="sand_storage_group">ХРАНЕНИЕ</string>
+  <string name="sand_destination_help">При выборе другой папки файлы копируются в выбранное расположение.</string>
+  <string name="sand_controls">УПРАВЛЕНИЕ</string>
+  <string name="sand_gesture_help">Шаг перемотки и ускорение при удержании в видеоплеере.</string>
+  <string name="sand_theme">ТЕМА</string>
+  <string name="sand_preview">ПРЕДПРОСМОТР</string>
+  <string name="sand_device_storage">ПАМЯТЬ УСТРОЙСТВА</string>
+  <string name="sand_free">Свободно</string>
+  <string name="sand_cover_cache">Кеш обложек</string>
+  <string name="sand_cache_help">Удаляются только временные обложки, а не сохранённые медиа.</string>
+  <string name="sand_engine">Движок загрузки</string>
+  <string name="sand_open_release">Открыть GitHub Releases</string>
+  <string name="sand_licenses">ЛИЦЕНЗИИ</string>
+  <string name="sand_view_documents">Просмотреть документы</string>
 </resources>

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -221,6 +222,7 @@ fun AudioScreen(
                     Triple(Icons.Outlined.Info, R.string.sand_details, "details"),
                 ).forEach { (icon, label, key) ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.surfaceVariant)
+                        .semantics { contentDescription = context.getString(label) }
                         .clickable(enabled = key != "share" || share != null) {
                             when (key) {
                                 "eq" -> command(AudioService.EQ, Bundle()) {

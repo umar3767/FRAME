@@ -8,6 +8,11 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -70,7 +75,7 @@ fun PreferencesScreen(
         }
     androidx.activity.compose.BackHandler(section.isNotEmpty()) { section = "" }
     LaunchedEffect(section) {
-        if (section == context.getString(R.string.storage))
+        if (section.isEmpty() || section == context.getString(R.string.storage))
             withContext(Dispatchers.IO) {
                 cache = app.covers.diskBytes()
                 free = app.filesDir.usableSpace
@@ -89,8 +94,12 @@ fun PreferencesScreen(
             Action(Icons.Outlined.ChevronLeft, context.getString(R.string.back)) {
                 if (section.isEmpty()) back() else section = ""
             }
-            Text(section.ifEmpty { context.getString(R.string.settings) },
-                fontSize = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text(when (section) {
+                context.getString(R.string.downloads) -> context.getString(R.string.sand_download_settings)
+                context.getString(R.string.storage) -> context.getString(R.string.sand_storage)
+                context.getString(R.string.player) -> context.getString(R.string.sand_playback)
+                else -> section.ifEmpty { context.getString(R.string.settings) }
+            }, fontSize = 27.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(16.dp))
         when (section) {
@@ -109,85 +118,131 @@ fun PreferencesScreen(
                             .background(sandPanel())
                             .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(18.dp))
                             .padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Section(name, icon) { section = name }
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { section = name },
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, null, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(20.dp))
+                                Text(when (title) {
+                                    R.string.downloads -> context.getString(R.string.sand_download_settings)
+                                    R.string.storage -> context.getString(R.string.sand_storage)
+                                    R.string.player -> context.getString(R.string.sand_playback)
+                                    else -> name
+                                }, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                if (title == R.string.storage && free > 0)
+                                    Text(bytes(free), fontSize = 12.sp, color = colors.onSurfaceVariant)
+                                Spacer(Modifier.width(8.dp))
+                                Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                     }
             context.getString(R.string.downloads) -> {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Label(context.getString(R.string.wifi_only))
-                    Switch(
-                        state[Preferences.wifi] ?: false,
-                        {
+                SandSectionLabel(context.getString(R.string.sand_network))
+                SandPreferenceCard {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(context.getString(R.string.wifi_only), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Switch(state[Preferences.wifi] ?: false, {
                             scope.launch {
                                 app.prefs.set(Preferences.wifi, it)
                                 if (!it && app.db.catalog().wakeWifi() > 0)
                                     com.frame.eclipse.acquisition.TransferService.start(context)
                             }
-                        },
-                    )
-                }
-                Section(context.getString(R.string.download_folder)) { sheet = "dest" }
-                Notice(
-                    if (state[Preferences.destination].isNullOrEmpty())
-                        context.getString(R.string.managed_location)
-                    else context.getString(R.string.selected_location)
-                )
-            }
-            context.getString(R.string.player) -> {
-                Section(
-                    context.getString(R.string.seek_value) +
-                        (state[Preferences.seek] ?: 10) +
-                        context.getString(R.string.seconds_suffix)
-                ) {
-                    sheet = "seek"
-                }
-                Section(
-                    context.getString(R.string.hold_value) + (state[Preferences.hold] ?: 2f) + "×"
-                ) {
-                    sheet = "hold"
-                }
-            }
-            context.getString(R.string.appearance) ->
-                Segments(
-                    listOf(
-                        context.getString(R.string.system_theme),
-                        context.getString(R.string.dark_theme),
-                        context.getString(R.string.light_theme),
-                    ),
-                    listOf("system", "dark", "light")
-                        .indexOf(state[Preferences.theme] ?: "system")
-                        .coerceAtLeast(0),
-                ) {
-                    scope.launch {
-                        app.prefs.set(Preferences.theme, listOf("system", "dark", "light")[it])
+                        })
                     }
                 }
+                Spacer(Modifier.height(32.dp))
+                SandSectionLabel(context.getString(R.string.sand_storage_group))
+                SandDetailRow(context.getString(R.string.download_folder),
+                    context.getString(if (state[Preferences.destination].isNullOrEmpty()) R.string.managed_location else R.string.selected_location)) { sheet = "dest" }
+                Spacer(Modifier.height(20.dp))
+                Label(context.getString(R.string.sand_destination_help), 13, true)
+            }
+            context.getString(R.string.player) -> {
+                SandSectionLabel(context.getString(R.string.sand_controls))
+                SandDetailRow(context.getString(R.string.seek_step), (state[Preferences.seek] ?: 10).toString() + context.getString(R.string.seconds_suffix)) { sheet = "seek" }
+                Spacer(Modifier.height(12.dp))
+                SandDetailRow(context.getString(R.string.hold_speed), (state[Preferences.hold] ?: 2f).toString() + "×") { sheet = "hold" }
+                Spacer(Modifier.height(20.dp))
+                Label(context.getString(R.string.sand_gesture_help), 13, true)
+            }
+            context.getString(R.string.appearance) -> {
+                SandSectionLabel(context.getString(R.string.sand_theme))
+                val mode = state[Preferences.theme] ?: "system"
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("system" to R.string.system_theme, "dark" to R.string.dark_theme, "light" to R.string.light_theme)
+                        .forEach { (key, label) ->
+                            val active = mode == key
+                            val accent = sandAccent()
+                            val ink = if (active) colors.onPrimary else colors.onSurface
+                            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
+                                .then(if (active) Modifier.background(accent) else Modifier.background(colors.surface))
+                                .selectable(active, role = Role.RadioButton) { scope.launch { app.prefs.set(Preferences.theme, key) } }
+                                .padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(active, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = ink, unselectedColor = colors.onSurfaceVariant))
+                                Spacer(Modifier.width(16.dp))
+                                Text(context.getString(label), color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                }
+                Spacer(Modifier.height(36.dp))
+                SandSectionLabel(context.getString(R.string.sand_preview))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SandThemePreview(Modifier.weight(1f), false)
+                    SandThemePreview(Modifier.weight(1f), true)
+                }
+            }
             context.getString(R.string.storage) -> {
-                Notice(context.getString(R.string.library_usage) + bytes(items.sumOf { it.bytes }))
-                Notice(context.getString(R.string.cache_usage) + bytes(cache))
-                Notice(context.getString(R.string.free_space) + bytes(free))
-                Section(context.getString(R.string.clear_cache)) {
+                SandSectionLabel(context.getString(R.string.sand_device_storage))
+                val mediaBytes = items.sumOf { it.bytes }.coerceAtLeast(0)
+                SandPreferenceCard {
+                    Text(context.getString(R.string.sand_free), fontSize = 14.sp, color = colors.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Text(bytes(free), fontSize = 33.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(20.dp))
+                    val shownTotal = (mediaBytes.toDouble() + cache.coerceAtLeast(0).toDouble() + free.coerceAtLeast(0).toDouble()).coerceAtLeast(1.0)
+                    Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceVariant)) {
+                        if (mediaBytes > 0) Box(Modifier.weight((mediaBytes / shownTotal).toFloat()).fillMaxHeight().background(colors.primary))
+                        if (cache > 0) Box(Modifier.weight((cache / shownTotal).toFloat()).fillMaxHeight().background(colors.onSurfaceVariant))
+                        if (free > 0) Spacer(Modifier.weight((free / shownTotal).toFloat()))
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    SandStorageRow(context.getString(R.string.library), bytes(mediaBytes))
+                    HorizontalDivider(color = colors.onSurface.copy(alpha = .12f))
+                    SandStorageRow(context.getString(R.string.sand_cover_cache), bytes(cache))
+                }
+                Spacer(Modifier.height(24.dp))
+                OutlinedButton(onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) {
                             app.covers.clear()
                             cache = app.covers.diskBytes()
+                            free = app.filesDir.usableSpace
                         }
                         notify(context.getString(R.string.cache_cleared))
                     }
+                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(20.dp)) {
+                    Text(context.getString(R.string.clear_cache))
                 }
+                Spacer(Modifier.height(20.dp))
+                Label(context.getString(R.string.sand_cache_help), 13, true)
             }
             context.getString(R.string.updates) -> {
-                Notice("FRAME " + BuildConfig.VERSION_NAME)
-                Notice(versions.ifEmpty { context.getString(R.string.checking_versions) })
+                SandPreferenceCard {
+                    Text("FRAME", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                    Label(BuildConfig.VERSION_NAME, 13, true)
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = colors.onSurface.copy(alpha = .12f))
+                    Spacer(Modifier.height(12.dp))
+                    Text(context.getString(R.string.sand_engine), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Label(versions.ifEmpty { context.getString(R.string.checking_versions) }, 13, true)
+                }
+                Spacer(Modifier.height(20.dp))
                 if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (updateCheck.isNotEmpty()) Notice(updateCheck)
-                TextButton(
+                Button(
                     enabled = !checking,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    shape = RoundedCornerShape(20.dp),
                     onClick = {
                         checking = true
                         scope.launch {
@@ -211,7 +266,8 @@ fun PreferencesScreen(
                 ) {
                     Text(context.getString(R.string.check_downloader))
                 }
-                Section(context.getString(R.string.check_release)) {
+                Spacer(Modifier.height(20.dp))
+                SandDetailRow(context.getString(R.string.check_release), context.getString(R.string.sand_open_release)) {
                     context.startActivity(
                         Intent(
                             Intent.ACTION_VIEW,
@@ -221,11 +277,28 @@ fun PreferencesScreen(
                 }
             }
             context.getString(R.string.about) -> {
-                Notice("FRAME " + BuildConfig.VERSION_NAME)
-                Notice("AndroidX, Kotlin, OkHttp · Apache 2.0")
-                Notice("Inter · SIL Open Font License")
-                Notice(context.getString(R.string.engine_licenses))
-                Section(context.getString(R.string.license_texts)) { sheet = "licenses" }
+                SandPreferenceCard {
+                    Column(Modifier.fillMaxWidth().heightIn(min = 140.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text("FRAME", fontSize = 32.sp, letterSpacing = 7.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Label(BuildConfig.VERSION_NAME, 13, true)
+                    }
+                }
+                Spacer(Modifier.height(28.dp))
+                SandSectionLabel(context.getString(R.string.sand_licenses))
+                SandPreferenceCard {
+                    Text("AndroidX, Kotlin, OkHttp", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Label("Apache 2.0", 12, true)
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = colors.onSurface.copy(alpha = .12f))
+                    Spacer(Modifier.height(12.dp))
+                    Text("Inter", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Label("SIL Open Font License", 12, true)
+                    Spacer(Modifier.height(12.dp))
+                    Label(context.getString(R.string.engine_licenses), 12, true)
+                }
+                Spacer(Modifier.height(20.dp))
+                SandDetailRow(context.getString(R.string.license_texts), context.getString(R.string.sand_view_documents)) { sheet = "licenses" }
             }
         }
     }
@@ -290,5 +363,57 @@ fun PreferencesScreen(
             ) {
                 scope.launch { app.prefs.set(Preferences.hold, it.toFloat()) }
             }
+    }
+}
+
+@Composable
+private fun SandSectionLabel(label: String) {
+    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp, bottom = 12.dp))
+}
+
+@Composable
+private fun SandPreferenceCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surface)
+        .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(20.dp))
+        .padding(16.dp), content = content)
+}
+
+@Composable
+private fun SandDetailRow(title: String, value: String, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).clip(RoundedCornerShape(18.dp)).background(sandPanel())
+        .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(18.dp))
+        .clickable(onClick = click).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text(value, fontSize = 13.sp, color = colors.onSurfaceVariant)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun SandStorageRow(title: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), fontSize = 15.sp)
+        Text(value, fontSize = 14.sp, color = colors.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SandThemePreview(modifier: Modifier, dark: Boolean) {
+    val background = if (dark) Color(0xff161616) else Color(0xfff3eae1)
+    val foreground = if (dark) Color(0xfff2f0ec) else Color(0xff211b16)
+    val panel = if (dark) Color(0xff252422) else Color(0xffe6d8cb)
+    val accent = if (dark) Color(0xffb9a58c) else Color(0xff39291f)
+    Column(modifier.height(170.dp).clip(RoundedCornerShape(16.dp)).background(background).padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(8.dp))
+        Text("FRAME", fontSize = 20.sp, color = foreground, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(18.dp))
+        Box(Modifier.fillMaxWidth().height(40.dp).background(panel, RoundedCornerShape(12.dp)))
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.fillMaxWidth().height(32.dp).background(accent, RoundedCornerShape(13.dp)))
     }
 }

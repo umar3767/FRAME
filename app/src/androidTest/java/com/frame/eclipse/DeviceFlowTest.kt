@@ -416,8 +416,10 @@ class DeviceFlowTest {
             label("Контрольный тон").click()
             // The audio player's top action establishes that navigation actually completed.
             find(By.desc("Свернуть плеер"))
+            scrollToAction("Действия с файлом")
             scrollToAction("Таймер сна")
             label("Выключить").click()
+            device.pressBack()
             capture("audio")
             scrollToAction("Свернуть плеер")
             find(By.desc("Закрыть аудио"))
