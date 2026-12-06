@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.*
@@ -36,10 +38,12 @@ fun Home(
     history: () -> Unit,
     play: (Media) -> Unit,
     actions: (Media) -> Unit,
+    quick: (Int) -> Unit = { resolve() },
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val linkFocus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth().height(220.dp)) {
             if (!sandLight) Arc(Modifier.fillMaxSize())
@@ -86,7 +90,7 @@ fun Home(
                 BasicTextField(
                     url,
                     change,
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).focusRequester(linkFocus),
                     singleLine = true,
                     cursorBrush = SolidColor(colors.primary),
                     textStyle = TextStyle(color = colors.onSurface, fontSize = 15.sp),
@@ -111,6 +115,38 @@ fun Home(
                         keyboard?.hide()
                         resolve()
                     }) { Icon(Icons.Outlined.ChevronRight, context.getString(R.string.select_format), tint = colors.onPrimary) }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    Icons.Outlined.PlayArrow to R.string.video,
+                    Icons.Outlined.MusicNote to R.string.audio,
+                    Icons.Outlined.Layers to R.string.sand_playlist,
+                    Icons.Outlined.HighQuality to R.string.sand_quality,
+                ).forEachIndexed { index, (icon, label) ->
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 92.dp)
+                            .clip(RoundedCornerShape(17.dp)).background(sandPanel())
+                            .border(1.dp, colors.onSurface.copy(alpha = .06f), RoundedCornerShape(17.dp))
+                            .clickable {
+                                if (url.isBlank()) {
+                                    linkFocus.requestFocus()
+                                    keyboard?.show()
+                                } else {
+                                    keyboard?.hide()
+                                    quick(index)
+                                }
+                            }.padding(horizontal = 2.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(icon, null, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text(context.getString(label), fontSize = 12.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            fontWeight = FontWeight.Medium)
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))

@@ -91,7 +91,7 @@ fun AudioScreen(
     CompositionLocalProvider(LocalContentColor provides ink) {
     Column(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xff615952), Color(0xff292421))))
+            
             .verticalScroll(rememberScrollState())
             .padding(horizontal = contentGutter),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -113,15 +113,20 @@ fun AudioScreen(
         Spacer(Modifier.height(40.dp))
         Box(Modifier.widthIn(max = 297.dp).fillMaxWidth(.9f).aspectRatio(1f)
             .clip(RoundedCornerShape(42.dp))
-            .pointerInput(item.id, seekStep) {
-                detectTapGestures(onDoubleTap = { tap -> seekBy(if (tap.x < size.width / 2f) -1 else 1) })
-            }.semantics {
+            .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction(context.getString(R.string.seek_back)) { seekBy(-1) },
                     CustomAccessibilityAction(context.getString(R.string.seek_forward)) { seekBy(1) },
                 )
             }, contentAlignment = Alignment.Center) {
             Art(item, Modifier.fillMaxSize(), corner = 42.dp)
+            Row(Modifier.matchParentSize()) {
+                listOf(-1, 1).forEach { direction ->
+                    Box(Modifier.weight(1f).fillMaxHeight().pointerInput(item.id, seekStep, controller) {
+                        detectTapGestures(onDoubleTap = { seekBy(direction) })
+                    })
+                }
+            }
             if (feedback.isNotEmpty()) Text(feedback, color = ink,
                 modifier = Modifier.background(Color.Black.copy(alpha = .65f), RoundedCornerShape(16.dp)).padding(12.dp))
         }
@@ -139,6 +144,7 @@ fun AudioScreen(
                 drag = null
             },
             ink = ink,
+            enabled = controller.isCurrentMediaItemSeekable && item.duration > 0,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(time(drag?.toLong() ?: pos), fontSize = 12.sp, color = muted)

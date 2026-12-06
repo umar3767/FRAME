@@ -262,6 +262,7 @@ fun VideoScreen(
                 coroutineScope {
                     val gestureScope = this
                     var priorTap = 0L
+                    var priorSide = 0
                     var single: Job? = null
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -331,17 +332,20 @@ fun VideoScreen(
                         }
                         if (!pinched && !held && !moved) {
                             val now = android.os.SystemClock.uptimeMillis()
-                            if (now - priorTap <= viewConfiguration.doubleTapTimeoutMillis) {
+                            val side = if (down.position.x < size.width / 2) -1 else 1
+                            if (side == priorSide && now - priorTap <= viewConfiguration.doubleTapTimeoutMillis) {
                                 single?.cancel()
                                 priorTap = 0
-                                val direction = if (down.position.x < size.width / 2) -1 else 1
+                                val direction = side
                                 seek(player.currentPosition + direction * step * 1000L)
                                 feedback =
                                     if (direction < 0)
                                         activity.getString(R.string.seek_negative, step)
                                     else activity.getString(R.string.seek_positive, step)
                             } else {
+                                single?.cancel()
                                 priorTap = now
+                                priorSide = side
                                 single =
                                     gestureScope.launch {
                                         delay(viewConfiguration.doubleTapTimeoutMillis)
@@ -349,6 +353,10 @@ fun VideoScreen(
                                         gestureEpoch++
                                     }
                             }
+                        } else {
+                            priorTap = 0L
+                            priorSide = 0
+                            single?.cancel()
                         }
                     }
                 }
@@ -413,6 +421,8 @@ fun VideoScreen(
                         scrub?.let { seek(it) }
                         scrub = null
                     },
+                    ink = Color(0xfffff9f2),
+                    enabled = item.duration > 0 && player.isCurrentMediaItemSeekable,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

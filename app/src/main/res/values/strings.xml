@@ -219,4 +219,7 @@
   <string name="ultra_hd_playback">Для воспроизведения 2160p телефону нужна поддержка кодека и разрешения исходного видео.</string>
   <string name="close_panel">Закрыть панель</string>
   <string name="sand_details">Сведения</string>
+  <string name="sand_playlist">Плейлист</string>
+  <string name="sand_quality">Качество</string>
+  <string name="sand_format">Формат</string>
 </resources>

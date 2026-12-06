@@ -105,6 +105,7 @@ class MainActivity : ComponentActivity() {
         var route by rememberSaveable { mutableStateOf("") }
         var url by rememberSaveable { mutableStateOf("") }
         var review by rememberSaveable { mutableStateOf<String?>(null) }
+        var reviewAudio by rememberSaveable { mutableStateOf<Boolean?>(null) }
         var replacement by rememberSaveable { mutableStateOf<String?>(null) }
         var explicitVideo by remember { mutableStateOf(false) }
         var videoId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -135,12 +136,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        fun inspect(text: String) {
+        fun inspect(text: String, preferredAudio: Boolean? = null) {
             val normalized = runCatching { Rules.sourceUrl(text) }.getOrNull()
             if (normalized == null) {
                 notify(getString(R.string.single_https))
                 return
             }
+            reviewAudio = preferredAudio
             review = normalized
         }
         fun receive(text: String) {
@@ -362,7 +364,7 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(
                     Modifier.fillMaxSize()
-                        .background(sandBackground())
+                        .background(if (route == "audio") sandAudioBackground() else sandBackground())
                         .then(if (route == "video") Modifier else Modifier.safeDrawingPadding())
                 ) {
                     Column(Modifier.fillMaxSize()) {
@@ -424,6 +426,13 @@ class MainActivity : ComponentActivity() {
                                                         { route = "history" },
                                                         { launchPlayer(it) },
                                                         { menuId = it.id },
+                                                        quick = { index ->
+                                                            inspect(url, when (index) {
+                                                                0 -> false
+                                                                1 -> true
+                                                                else -> null
+                                                            })
+                                                        },
                                                     )
                                                 1 ->
                                                     Library(
@@ -545,7 +554,7 @@ class MainActivity : ComponentActivity() {
                 }
                 review?.let { link ->
                     key(link) {
-                        FormatSheet(app, link, { review = null }) { sources, height ->
+                        FormatSheet(app, link, { review = null }, preferredAudio = reviewAudio) { sources, height ->
                             val dest = prefs[Preferences.destination]?.ifBlank { null }
                             review = null
                             enqueue(

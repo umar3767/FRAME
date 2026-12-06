@@ -2,6 +2,11 @@ package com.frame.eclipse.ui
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -25,6 +30,7 @@ fun FormatSheet(
     url: String,
     close: () -> Unit,
     resolve: suspend (String) -> List<Source> = app.engine::inspect,
+    preferredAudio: Boolean? = null,
     confirm: (List<Source>, Int?) -> Unit,
 ) {
     var sources by remember(url) { mutableStateOf(emptyList<Source>()) }
@@ -46,7 +52,7 @@ fun FormatSheet(
                 .map { it.choices.map { c -> c.height }.toSet() }
                 .reduce { a, b -> a intersect b }
                 .maxOrNull()
-        audio = quality == null && list.all { it.audio }
+        audio = (preferredAudio == true || quality == null) && list.all { it.audio }
     }
     LaunchedEffect(url, sequence) {
         processing = true
@@ -87,7 +93,8 @@ fun FormatSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = contentGutter)
         ) {
-            Heading(app.getString(R.string.download))
+            if (processing || error.isNotEmpty() || chosen.isEmpty())
+                Heading(app.getString(R.string.download))
             when {
                 processing -> {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -172,12 +179,15 @@ fun FormatSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        image?.let { Image(it.asImageBitmap(), null, Modifier.size(80.dp, 48.dp)) }
-                        Column {
+                        Box(Modifier.size(92.dp, 80.dp).clip(RoundedCornerShape(14.dp))
+                            .background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
+                            image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        }
+                        Column(Modifier.weight(1f)) {
                             Label(
                                 if (chosen.size == 1) first.title
                                 else app.getString(R.string.selected_files) + chosen.size,
-                                18,
+                                16,
                             )
                             first.duration
                                 ?.takeIf { chosen.size == 1 }
@@ -189,7 +199,9 @@ fun FormatSheet(
                             .map { s -> s.choices.map { it.height }.toSet() }
                             .reduce { a, b -> a intersect b }
                             .sortedDescending()
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(24.dp))
+                    Text(app.getString(R.string.sand_format), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(8.dp))
                     Segments(
                         listOf(
                             app.getString(R.string.video_mp4),
@@ -203,36 +215,48 @@ fun FormatSheet(
                         if (chosen.any { !it.audio }) Notice(app.getString(R.string.silent_video))
                         if (heights.isEmpty()) Notice(app.getString(R.string.no_resolutions))
                         if (2160 in heights) Notice(app.getString(R.string.ultra_hd_playback))
-                        heights.forEach { h ->
-                            val size =
-                                Rules.totalBytes(
-                                    chosen.map { s -> s.choices.first { it.height == h }.bytes }
-                                )
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                                    selected = quality == h,
-                                    role = Role.RadioButton,
-                                ) {
-                                    quality = h
-                                },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(quality == h, null)
-                                Spacer(Modifier.width(12.dp))
-                                Label(h.toString() + "p", modifier = Modifier.weight(1f))
-                                Label(
-                                    if (size == null) app.getString(R.string.unknown_size)
-                                    else "≈ " + bytes(size),
-                                    12,
-                                    true,
-                                )
+                        Spacer(Modifier.height(20.dp))
+                        Text(app.getString(R.string.sand_quality), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(8.dp))
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val columns = if (maxWidth < 320.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 2 else 4
+                            heights.chunked(columns).forEach { row ->
+                                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { h ->
+                                        val active = quality == h
+                                        val selectedBrush = sandAccent()
+                                        Column(Modifier.weight(1f).heightIn(min = 70.dp)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .then(if (active) Modifier.background(selectedBrush) else Modifier.background(colors.surfaceVariant))
+                                            .selectable(active, role = Role.RadioButton) { quality = h }
+                                            .padding(vertical = 8.dp, horizontal = 2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center) {
+                                            Text("${h}p", fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                                color = if (active) colors.onPrimary else colors.onSurface)
+                                            val tag = when (h) { 2160 -> "4K"; 1080 -> "Full HD"; 720 -> "HD"; 480 -> "SD"; else -> "" }
+                                            if (tag.isNotEmpty()) Text(tag, fontSize = 12.sp,
+                                                color = if (active) colors.onPrimary else colors.onSurfaceVariant)
+                                        }
+                                    }
+                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
                             }
                         }
+                        val estimate = quality?.takeIf { it in heights }?.let { h ->
+                            Rules.totalBytes(chosen.map { s -> s.choices.first { it.height == h }.bytes })
+                        }
+                        Notice(if (estimate == null) app.getString(R.string.unknown_size) else "≈ " + bytes(estimate))
                     } else
                         Notice(
                             if (chosen.all { it.audio }) app.getString(R.string.mp3_size)
                             else app.getString(R.string.audio_unavailable)
                         )
+                    Spacer(Modifier.height(16.dp))
+                    val estimate = if (!audio) quality?.takeIf { it in heights }?.let { h ->
+                        Rules.totalBytes(chosen.map { s -> s.choices.first { it.height == h }.bytes })
+                    } else null
                     Button(
                         onClick = {
                             if (!submitting) {
@@ -244,12 +268,12 @@ fun FormatSheet(
                             !submitting &&
                                 (if (audio) chosen.all { it.audio } else quality in heights),
                         modifier =
-                            Modifier.fillMaxWidth().semantics {
+                            Modifier.fillMaxWidth().heightIn(min = 54.dp).semantics {
                                 contentDescription = app.getString(R.string.confirm_download)
                             },
-                        shape = radius,
+                        shape = RoundedCornerShape(22.dp),
                     ) {
-                        Text(app.getString(R.string.download))
+                        Text(app.getString(R.string.download) + if (estimate != null) " (≈ " + bytes(estimate) + ")" else "")
                     }
                 }
             }

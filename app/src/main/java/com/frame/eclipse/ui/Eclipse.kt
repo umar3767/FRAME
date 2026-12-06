@@ -67,6 +67,9 @@ fun sandBackground(): Brush =
     if (sandLight) Brush.verticalGradient(listOf(Color(0xfff2e8df), Color(0xffe9ddd2)))
     else Brush.verticalGradient(listOf(colors.background, colors.background))
 
+fun sandAudioBackground(): Brush =
+    Brush.verticalGradient(listOf(Color(0xff615952), Color(0xff292421)))
+
 @Composable
 fun sandAccent(): Brush =
     if (sandLight) Brush.verticalGradient(listOf(Color(0xff66503d), Color(0xff39291f)))
@@ -144,12 +147,14 @@ fun Timeline(
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChangeFinished: () -> Unit,
     ink: Color = Color.Unspecified,
+    enabled: Boolean = true,
 ) {
     val name = LocalContext.current.getString(com.frame.eclipse.R.string.playback_position)
     val active = if (ink == Color.Unspecified) colors.primary else ink
     val inactive = if (ink == Color.Unspecified) colors.onSurface.copy(alpha = .24f) else ink.copy(alpha = .30f)
     Slider(
         value = value,
+        enabled = enabled,
         onValueChange = onValueChange,
         valueRange = valueRange,
         onValueChangeFinished = onValueChangeFinished,
