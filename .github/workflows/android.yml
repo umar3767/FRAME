@@ -14,7 +14,7 @@ jobs:
       actions: read
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -36,51 +36,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: tools/verify-apk.sh app/build/outputs/apk/debug/app-debug.apk com.frame.eclipse.preview evidence/package
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: FRAME-preview
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: FRAME-instrumentation
-          path: app/build/outputs/apk/androidTest/debug/*.apk
-          if-no-files-found: error
+      # Keep the complete validation pipeline on one runner: artifact storage
+      # outages must not prevent the device/upgrade/source tests from executing.
       - run: tools/build-upgrade-baseline.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: FRAME-upgrade-baseline
-          path: evidence/upgrade/previous.apk
-          if-no-files-found: error
       - run: ./gradlew :app:dependencies --configuration releaseRuntimeClasspath > evidence/package/dependencies.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: build-reports
-          path: |
-            app/build/reports
-            evidence/package
-  device:
-    needs: android
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: FRAME-preview
-          path: apks
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: FRAME-instrumentation
-          path: apks
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: FRAME-upgrade-baseline
-          path: apks
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
-        with:
-          packages: "platform-tools"
+      - name: Prepare locally built APKs for device validation
+        run: |
+          mkdir -p apks
+          cp app/build/outputs/apk/debug/app-debug.apk apks/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/
+          cp evidence/upgrade/previous.apk apks/
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -94,22 +59,8 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim -partition-size 2048
           disable-animations: false
           script: bash tools/device-check.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: frame-qa
-          path: evidence/
-
-  authorized-source:
-    needs: device
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: frame-qa
-          path: evidence
       - name: Check authorized source runs independently
+        if: ${{ !cancelled() }}
         run: |
           passed() { grep -Eq '^OK \(1 test\)' "evidence/$1.txt"; }
           if ! passed ownerSuppliedYouTube; then
@@ -120,3 +71,47 @@ jobs:
             echo "::error::Neither published direct-media input passed on Android."
             exit 1
           fi
+      - name: Report local validation evidence
+        if: always()
+        run: |
+          for report in evidence/device-tests.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
+            if [[ -f "$report" ]]; then
+              echo "::group::$report"
+              tail -n 45 "$report"
+              echo "::endgroup::"
+            fi
+          done
+      # Publication is still a required check; do not ignore upload failure.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-preview
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-instrumentation
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-upgrade-baseline
+          path: evidence/upgrade/previous.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: frame-qa
+          path: evidence/
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: build-reports
+          path: app/build/reports
+          retention-days: 7
