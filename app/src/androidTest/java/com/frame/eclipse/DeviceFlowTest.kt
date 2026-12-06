@@ -342,6 +342,20 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun approvedBrandReliefDecodesAtOriginalDimensions() {
+        val encoded = app.resources.openRawResource(R.raw.sand_brand_relief)
+            .bufferedReader().use { it.readText() }
+        val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+        val bitmap = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+        try {
+            assertEquals(393, bitmap.width)
+            assertEquals(230, bitmap.height)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun homeAndLibraryAtFourWidthsWithLargeText(): Unit = runBlocking {
         val previousSize =
             device
@@ -364,20 +378,23 @@ class DeviceFlowTest {
         try {
             device.executeShellCommand("wm density 320")
             device.executeShellCommand("settings put system font_scale 1.3")
-            for (width in listOf(320, 360, 393, 430)) {
-                device.executeShellCommand("wm size ${width * 2}x1600")
-                withTimeout(12000) {
-                    while (
-                        device.displayWidth != width * 2 ||
-                            app.resources.configuration.fontScale != 1.3f
-                    ) delay(100)
+            for (theme in listOf("light", "dark")) {
+                app.prefs.set(Preferences.theme, theme)
+                for (width in listOf(320, 360, 393, 430)) {
+                    device.executeShellCommand("wm size ${width * 2}x1600")
+                    withTimeout(12000) {
+                        while (
+                            device.displayWidth != width * 2 ||
+                                app.resources.configuration.fontScale != 1.3f
+                        ) delay(100)
+                    }
+                    label("Продолжить просмотр")
+                    capture("home-${width}dp-font130-$theme")
+                    press("Медиатека")
+                    label(video.title)
+                    capture("library-${width}dp-font130-$theme")
+                    press("Главная")
                 }
-                label("Продолжить просмотр")
-                capture("home-${width}dp-font130")
-                press("Медиатека")
-                label(video.title)
-                capture("library-${width}dp-font130")
-                press("Главная")
             }
         } finally {
             scenario.close()
@@ -386,6 +403,7 @@ class DeviceFlowTest {
             if (previousScale == "null")
                 device.executeShellCommand("settings delete system font_scale")
             else device.executeShellCommand("settings put system font_scale $previousScale")
+            app.prefs.set(Preferences.theme, "system")
             app.media.delete(video)
         }
     }
