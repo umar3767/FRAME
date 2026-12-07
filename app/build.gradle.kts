@@ -15,13 +15,20 @@ android {
         manifestPlaceholders["frameAppLabel"] = "FRAME"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.3.0"
+        versionCode = 14
+        versionName = "0.4.0"
+        // Only the first permanent signing fixture uses the preceding version.
+        if (providers.gradleProperty("frameFoundationPrevious").orNull == "true") {
+            versionCode = 13
+            versionName = "0.3.1"
+        }
         buildConfigField("String", "DOWNLOADER_VERSION", "\"$downloaderVersion\"")
         buildConfigField("String", "DOWNLOADER_SHA256", "\"$downloaderSha256\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
+    // Instrument the actual release package in the permanent signing workflow.
+    if (providers.gradleProperty("frameReleaseTests").orNull == "true") testBuildType = "release"
     buildTypes {
         debug {
             // Only the explicit migration preview uses a different package.
