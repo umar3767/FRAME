@@ -22,7 +22,8 @@ class UpgradeTest {
 
     @Test
     fun preparePreviousInstall() = runBlocking {
-        assertEquals(2, version())
+        val expected = InstrumentationRegistry.getArguments().getString("expectedPreviousVersion")?.toInt() ?: 2
+        assertEquals(expected, version())
         val temp = File(app.media.staging(id), "original.mp4")
         instrumentation.context.assets.open("owned.mp4").use { input ->
             temp.outputStream().use { input.copyTo(it) }
@@ -35,7 +36,10 @@ class UpgradeTest {
 
     @Test
     fun verifyUpdatedInstall() = runBlocking {
-        assertTrue(version() > 2)
+        val previous = InstrumentationRegistry.getArguments().getString("expectedPreviousVersion")?.toInt() ?: 2
+        val updated = InstrumentationRegistry.getArguments().getString("expectedUpdatedVersion")?.toInt()
+        assertTrue(version() > previous)
+        if (updated != null) assertEquals(updated, version())
         app.startup.await()
         val item = requireNotNull(app.db.catalog().find(id))
         assertEquals(title, item.title)
