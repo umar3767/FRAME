@@ -1,6 +1,16 @@
 name: FRAME signed candidate
 on:
   workflow_dispatch:
+    inputs:
+      previous_release_tag:
+        description: Previous permanent FRAME release tag (required after the first permanent install)
+        required: false
+        type: string
+      first_permanent_install:
+        description: Explicit first permanent release; never use to replace an existing permanent signer
+        required: true
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -13,6 +23,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Verify release revision and clean CI
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,7 +54,7 @@ jobs:
           umask 077
           store=$(mktemp)
           trap 'rm -f "$store"' EXIT
-          test -n "$FRAME_CERT_SHA256"
+          [[ "$FRAME_CERT_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
           printf '%s' "${FRAME_SIGNING_KEY_B64:?}" | base64 --decode > "$store"
           unset FRAME_SIGNING_KEY_B64
           mkdir -p candidate
@@ -52,6 +63,33 @@ jobs:
           tools/verify-apk.sh "$apk" com.frame.eclipse candidate
           digest=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' candidate/signature.txt)
           test "$digest" = "${FRAME_CERT_SHA256,,}"
+          grep -Fx "application-label:'FRAME'" candidate/manifest.txt
+          code=$(sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" candidate/manifest.txt)
+          [[ "$code" =~ ^[1-9][0-9]*$ ]]
+          (( 10#$code >= 13 ))
+      - name: Check permanent update identity against the actual previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ inputs.previous_release_tag }}
+          FIRST_INSTALL: ${{ inputs.first_permanent_install }}
+        run: |
+          set -euo pipefail
+          releases=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')
+          if [[ "$FIRST_INSTALL" == true ]]; then
+            test -z "$PREVIOUS_TAG"
+            if [[ -n "$releases" ]]; then
+              echo '::error::Existing permanent releases must be checked; first-install mode is not allowed.'
+              exit 1
+            fi
+          else
+            [[ "$PREVIOUS_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            test "$PREVIOUS_TAG" != "$GITHUB_REF_NAME"
+            test "$(printf '%s\n' "$releases" | head -n 1)" = "$PREVIOUS_TAG"
+            mkdir previous
+            gh release download "$PREVIOUS_TAG" --pattern "FRAME-$PREVIOUS_TAG-universal.apk" --pattern SHA256SUMS.txt --dir previous
+            (cd previous && sha256sum --check SHA256SUMS.txt)
+            bash tools/verify-upgrade-identity.sh "previous/FRAME-$PREVIOUS_TAG-universal.apk" "candidate/FRAME-$GITHUB_REF_NAME-universal.apk"
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: FRAME-signed-candidate
