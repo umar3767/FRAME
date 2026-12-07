@@ -74,7 +74,8 @@ jobs:
           FIRST_INSTALL: ${{ inputs.first_permanent_install }}
         run: |
           set -euo pipefail
-          releases=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName')
+          # A delivered permanently signed prerelease is also an upgrade baseline.
+          releases=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
           if [[ "$FIRST_INSTALL" == true ]]; then
             test -z "$PREVIOUS_TAG"
             if [[ -n "$releases" ]]; then
