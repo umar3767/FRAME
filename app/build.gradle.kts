@@ -28,7 +28,7 @@ android {
             // Ordinary preview and final release identities remain unchanged.
             val sideBySide = providers.gradleProperty("frameSideBySide").orNull == "true"
             applicationIdSuffix = if (sideBySide) ".sand" else ".preview"
-            manifestPlaceholders["frameAppLabel"] = if (sideBySide) "FRAME SAND" else "FRAME"
+            manifestPlaceholders["frameAppLabel"] = "FRAME"
         }
     }
     buildFeatures { compose = true; buildConfig = true }
