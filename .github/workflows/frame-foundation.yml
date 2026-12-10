@@ -2,7 +2,10 @@ name: FRAME permanent signing foundation
 on:
   push:
     branches: ['planning/frame-next']
-    paths: ['.github/workflows/frame-foundation.yml']
+    paths:
+      - '.github/workflows/frame-foundation.yml'
+      - 'tools/frame-foundation-check.sh'
+      - 'app/src/androidTest/java/com/frame/eclipse/DeviceFlowTest.kt'
   workflow_dispatch:
 permissions:
   contents: read
