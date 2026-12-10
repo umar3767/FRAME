@@ -538,13 +538,17 @@ fun Downloads(
                             Stage.NEEDS_SOURCE,
                             Stage.WAITING_STORAGE,
                             Stage.WAITING_NETWORK,
-                            Stage.WAITING_WIFI ->
+                            Stage.WAITING_WIFI -> {
                                 Action(
                                     Icons.Outlined.Refresh,
                                     context.getString(R.string.restart),
                                 ) {
                                     retry(job)
                                 }
+                                if (!job.commitDecided) {
+                                    Action(Icons.Outlined.Close, context.getString(R.string.cancel_download)) { cancel(job) }
+                                }
+                            }
                             Stage.PAUSED -> {
                                 Action(
                                     Icons.Outlined.PlayArrow,

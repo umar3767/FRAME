@@ -16,6 +16,7 @@ import java.io.IOException
 import kotlin.random.Random
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 
 class TransferService : Service() {
     private val app
@@ -148,8 +149,22 @@ class TransferService : Service() {
                 }
                 while (isActive) {
                     val lastStart = generation
-                    val row = dao.next()
-                    if (row == null) {
+                    val ran = app.transferWriter.withLock {
+                        val row = dao.claimNext() ?: return@withLock false
+                        currentId = row.id
+                        currentAttempt = row.attempt
+                        val worker = launch(Dispatchers.IO) { execute(row) }
+                        current = worker
+                        try {
+                            worker.join()
+                        } finally {
+                            withContext(NonCancellable) { worker.cancelAndJoin() }
+                            current = null
+                            currentId = null
+                        }
+                        true
+                    }
+                    if (!ran) {
                         val retryAt = dao.earliestQueued()
                         if (lastStart != generation) continue
                         if (retryAt != null) {
@@ -170,13 +185,7 @@ class TransferService : Service() {
                                 .notify(41, notification(getString(R.string.waiting_connection)))
                         break
                     }
-                    if (dao.claim(row.id) != 1) continue
-                    currentId = row.id
-                    currentAttempt = row.attempt + 1
-                    current = launch(Dispatchers.IO) { execute(row.copy(attempt = currentAttempt)) }
-                    current?.join()
-                    currentId = null
-                    current = null
+
                 }
             }
     }
@@ -364,6 +373,7 @@ class TransferService : Service() {
                 } else if (
                     state !in
                         listOf(
+                            Stage.QUEUED,
                             Stage.PAUSED,
                             Stage.NEEDS_SOURCE,
                             Stage.WAITING_STORAGE,

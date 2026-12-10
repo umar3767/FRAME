@@ -162,6 +162,12 @@ interface Catalog {
     )
     suspend fun claim(id: String, now: Long = System.currentTimeMillis()): Int
 
+    @Transaction
+    suspend fun claimNext(): JobRow? {
+        val row = next() ?: return null
+        return if (claim(row.id) == 1) job(row.id) else null
+    }
+
     @Query(
         "UPDATE jobs SET stage=:stage, problem=:problem WHERE id=:id AND attempt=:attempt AND stage IN (:previous)"
     )
