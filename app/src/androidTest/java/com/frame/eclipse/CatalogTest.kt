@@ -116,20 +116,26 @@ class CatalogTest {
         val first = JobRow("first", "media:1", "Первый", "MP3", null, null, 1)
         val second = first.copy(id = "second", created = 2)
         try {
-            Room.databaseBuilder(ctx, FrameDb::class.java, name).build().use { db ->
-                val dao = db.catalog()
+            val writer = Room.databaseBuilder(ctx, FrameDb::class.java, name).build()
+            try {
+                val dao = writer.catalog()
                 dao.enqueue(listOf(first, second))
                 assertEquals(1, dao.claim(first.id))
                 assertEquals(1, dao.stage(first.id, 1, Stage.FAILED))
                 assertEquals(1, dao.transientRetry(first.id, 1, 5000))
+            } finally {
+                writer.close()
             }
-            Room.databaseBuilder(ctx, FrameDb::class.java, name).build().use { db ->
-                val dao = db.catalog()
+            val reopened = Room.databaseBuilder(ctx, FrameDb::class.java, name).build()
+            try {
+                val dao = reopened.catalog()
                 assertEquals(second.id, dao.next(4999)?.id)
                 assertEquals(0, dao.claim(first.id, 4999))
                 assertEquals(first.id, dao.next(5000)?.id)
                 assertEquals(1, dao.claim(first.id, 5000))
                 assertEquals(1, dao.job(first.id)?.retries)
+            } finally {
+                reopened.close()
             }
         } finally {
             ctx.deleteDatabase(name)
