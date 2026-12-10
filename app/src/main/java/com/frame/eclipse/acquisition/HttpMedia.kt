@@ -5,12 +5,10 @@ import android.media.MediaMetadataRetriever
 import com.frame.eclipse.R
 import com.frame.eclipse.domain.Rules
 import java.io.IOException
-import java.net.InetAddress
-import java.util.concurrent.TimeUnit
 import okhttp3.*
 
 /** The UI may display only these application-owned messages, never source diagnostics. */
-class SourceUnavailable(val resource: Int, context: android.content.Context) :
+class SourceUnavailable(val resource: Int, context: android.content.Context, val retryAt: Long? = null) :
     Exception(context.getString(resource))
 
 data class Choice(val height: Int, val format: String, val bytes: Long?)
@@ -30,7 +28,7 @@ internal constructor(
     private val context: android.content.Context,
     private val calls: Call.Factory,
 ) {
-    constructor(context: android.content.Context) : this(context, buildClient(context))
+    constructor(context: android.content.Context) : this(context, NetworkCalls(context.applicationContext as com.frame.eclipse.FrameApp))
 
     private data class PartialContent(val first: Long, val last: Long, val total: Long?) {
         val length: Long get() = last - first + 1
@@ -74,27 +72,6 @@ internal constructor(
             return length < 0 || length == actual.length
         }
 
-        private fun buildClient(context: android.content.Context): OkHttpClient =
-            OkHttpClient.Builder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                .dns(
-                    object : Dns {
-                        override fun lookup(hostname: String) =
-                            InetAddress.getAllByName(hostname).toList().also { addresses ->
-                                if (
-                                    addresses.isEmpty() ||
-                                        addresses.any { !Rules.publicAddress(it) }
-                                )
-                                    throw IOException(
-                                        context.getString(R.string.address_unavailable)
-                                    )
-                            }
-                    }
-                )
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .build()
     }
 
     fun open(url: String, range: String? = null, validator: String? = null): Response {
@@ -108,12 +85,15 @@ internal constructor(
             if (resp.code !in listOf(301, 302, 303, 307, 308)) {
                 if (!resp.isSuccessful) {
                     val code = resp.code
+                    val retryAt = Rules.retryAfter(resp.header("Retry-After"), System.currentTimeMillis())
                     resp.close()
+                    if (code == 503 && retryAt != null)
+                        throw SourceUnavailable(R.string.retry_later, context, retryAt)
                     when (code) {
                         401,
                         403,
                         451 -> throw SourceUnavailable(R.string.source_restricted, context)
-                        429 -> throw SourceUnavailable(R.string.source_rate_limited, context)
+                        429 -> throw SourceUnavailable(R.string.source_rate_limited, context, retryAt)
                         404,
                         410 -> throw SourceUnavailable(R.string.source_missing, context)
                         408,

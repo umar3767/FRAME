@@ -192,6 +192,12 @@ interface Catalog {
     )
     suspend fun transientRetry(id: String, attempt: Int, retryAt: Long = 0): Int
 
+    @Query("""
+        UPDATE jobs SET stage='FAILED',problem=:problem,retryAt=:until
+        WHERE id=:id AND attempt=:attempt AND stage IN ('RESOLVING','DOWNLOADING')
+    """)
+    suspend fun deferToServer(id: String, attempt: Int, problem: String, until: Long): Int
+
     @Transaction
     suspend fun scheduleRetry(id: String, attempt: Int, problem: String, retryAt: Long) {
         if (stage(id, attempt, Stage.FAILED, problem) == 1)
@@ -204,9 +210,9 @@ interface Catalog {
     suspend fun cancel(id: String, attempt: Int): Int
 
     @Query(
-        "UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0,retryAt=0 WHERE id=:id AND attempt=:attempt AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','WAITING_STORAGE')"
+        "UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0,retryAt=0 WHERE id=:id AND attempt=:attempt AND retryAt<=:now AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','WAITING_STORAGE')"
     )
-    suspend fun restart(id: String, attempt: Int)
+    suspend fun restart(id: String, attempt: Int, now: Long = System.currentTimeMillis()): Int
 
     @Query(
         "UPDATE jobs SET stage='INTERRUPTED' WHERE commitDecided=0 AND stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"

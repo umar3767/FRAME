@@ -98,6 +98,21 @@ object Rules {
         else position.coerceIn(0, duration)
     }
 
+    fun retryAfter(value: String?, now: Long): Long? {
+        val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (text.all { it in '0'..'9' }) {
+            val seconds = text.toLongOrNull() ?: return Long.MAX_VALUE
+            if (seconds > (Long.MAX_VALUE - now) / 1000) return Long.MAX_VALUE
+            return now + seconds * 1000
+        }
+        return try {
+            java.time.ZonedDateTime.parse(text, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                .toInstant().toEpochMilli().coerceAtLeast(now)
+        } catch (_: java.time.DateTimeException) {
+            null
+        }
+    }
+
     fun totalBytes(parts: List<Long?>): Long? {
         if (parts.isEmpty()) return null
         var total = 0L

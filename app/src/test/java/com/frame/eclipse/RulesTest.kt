@@ -84,6 +84,17 @@ class RulesTest {
     }
 
     @Test
+    fun retryAfterAcceptsSecondsOrHttpDateAndNeverWraps() {
+        val now = java.time.Instant.parse("2026-12-10T12:00:00Z").toEpochMilli()
+        assertEquals(now + 120000, Rules.retryAfter("120", now))
+        assertEquals(now + 120000, Rules.retryAfter("Thu, 10 Dec 2026 12:02:00 GMT", now))
+        assertEquals(now, Rules.retryAfter("Thu, 10 Dec 2026 11:59:00 GMT", now))
+        assertEquals(Long.MAX_VALUE, Rules.retryAfter("999999999999999999999", now))
+        assertNull(Rules.retryAfter("-1", now))
+        assertNull(Rules.retryAfter(null, now))
+    }
+
+    @Test
     fun names() {
         assertEquals("FRAME", Rules.title("../"))
         val title = Rules.title("я".repeat(200))

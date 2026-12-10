@@ -7,6 +7,9 @@ import com.yausername.youtubedl_android.YoutubeDL
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import com.frame.eclipse.FrameApp
+import com.frame.eclipse.data.Preferences
 import org.json.JSONObject
 
 class Engine(private val context: Context) {
@@ -66,8 +69,16 @@ class Engine(private val context: Context) {
             }
             // The command's output can contain signed source URLs. Never put it in diagnostics.
             val extracting = binary == "libpython.so" && "--dump-single-json" in args
+            val prefs = (context.applicationContext as FrameApp).prefs
+            if (extracting && prefs.values.first()[Preferences.wifi] == true)
+                throw SourceUnavailable(R.string.extractor_wifi_policy, context)
             if (!extracting) builder.redirectError(File("/dev/null"))
             val process = builder.start()
+            val policy = if (extracting) launch {
+                prefs.values.first { it[Preferences.wifi] == true }
+                process.destroyForcibly()
+                throw SourceUnavailable(R.string.extractor_wifi_policy, context)
+            } else null
             process.outputStream.close()
             val diagnostics =
                 if (extracting)
@@ -112,6 +123,7 @@ class Engine(private val context: Context) {
                 }
                 output.toString("UTF-8").trim()
             } finally {
+                policy?.cancel()
                 if (process.isAlive) process.destroyForcibly()
                 process.inputStream.close()
             }

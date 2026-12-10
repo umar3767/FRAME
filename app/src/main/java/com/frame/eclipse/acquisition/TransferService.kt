@@ -46,7 +46,7 @@ class TransferService : Service() {
                     scope.launch {
                         val networkJobs = dao.wakeNetwork()
                         val wifiJobs =
-                            if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                            if (capabilities.permitsWifiTransfer())
                                 dao.wakeWifi()
                             else 0
                         if (networkJobs + wifiJobs > 0) drain()
@@ -188,7 +188,7 @@ class TransferService : Service() {
     private fun wifi() =
         connectivity
             .getNetworkCapabilities(connectivity.activeNetwork)
-            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            .permitsWifiTransfer()
 
     private suspend fun execute(row: JobRow) {
         val id = row.id
@@ -314,12 +314,25 @@ class TransferService : Service() {
                 dao.stage(id, attempt, Stage.WAITING_STORAGE, getString(R.string.waiting_storage))
                 return
             }
+            if (!local && app.prefs.values.first()[Preferences.wifi] == true && !wifi() &&
+                dao.stage(id, attempt, Stage.WAITING_WIFI) == 1) return
             if (!local && !online() && dao.stage(id, attempt, Stage.WAITING_NETWORK) == 1) return
             if (!local && row.retries < 3) {
                 val backoff = listOf(2000L, 5000L, 15000L)[row.retries] + Random.nextLong(300)
                 dao.scheduleRetry(id, attempt, getString(R.string.disconnected), System.currentTimeMillis() + backoff)
             } else dao.stage(id, attempt, Stage.FAILED, getString(R.string.io_failed))
         } catch (e: Exception) {
+            if (e is SourceUnavailable && e.resource == R.string.waiting_wifi &&
+                dao.stage(id, attempt, Stage.WAITING_WIFI) == 1) return
+            if (e is SourceUnavailable && e.retryAt != null) {
+                val now = System.currentTimeMillis()
+                val retryAt = maxOf(now + 2000, e.retryAt)
+                val problem = getString(R.string.retry_later)
+                if (retryAt - now <= 15 * 60_000 && row.retries < 3)
+                    dao.scheduleRetry(id, attempt, problem, retryAt)
+                else dao.deferToServer(id, attempt, problem, retryAt)
+                return
+            }
             val message =
                 when (e) {
                     is SourceUnavailable -> getString(e.resource)

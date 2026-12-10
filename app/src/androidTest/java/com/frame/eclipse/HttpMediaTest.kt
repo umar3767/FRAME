@@ -60,6 +60,28 @@ class HttpMediaTest {
     }
 
     @Test
+    fun rateLimitCarriesServerDeadlineAcrossRedirects() {
+        val server = adapter { request ->
+            if (request.url.encodedPath == "/owned.mp4")
+                response(request, 302).header("Location", "/limited").build()
+            else response(request, 429).header("Retry-After", "120").build()
+        }
+        val earliest = System.currentTimeMillis() + 120000
+        val failure = assertThrows(SourceUnavailable::class.java) { server.open(url) }
+        assertEquals(R.string.source_rate_limited, failure.resource)
+        assertTrue(requireNotNull(failure.retryAt) >= earliest)
+    }
+
+    @Test
+    fun wifiOnlyRequiresUnambiguousWifiTransport() {
+        for (wifi in listOf(false, true))
+            for (vpn in listOf(false, true))
+                for (cellular in listOf(false, true))
+                    assertEquals(wifi && !vpn && !cellular,
+                        com.frame.eclipse.acquisition.permitsWifiTransfer(wifi, vpn, cellular))
+    }
+
+    @Test
     fun rejectsIncompleteOrUnsolicitedPartialResponses() {
         fun partial(header: String?, bytes: ByteArray = byteArrayOf(5)) = adapter { request ->
             response(request, 206, bytes).apply {

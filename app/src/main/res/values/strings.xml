@@ -242,4 +242,6 @@
   <string name="sand_view_documents">Просмотреть документы</string>
   <string name="uncertain_document">Создание файла было прервано. Проверьте выбранную папку перед повторным сохранением.</string>
   <string name="waiting_storage">Недостаточно места. Освободите память и возобновите загрузку.</string>
+  <string name="extractor_wifi_policy">Для этого источника нельзя гарантировать передачу только по Wi-Fi. В режиме «Только Wi-Fi» доступны прямые ссылки на медиа.</string>
+  <string name="retry_later">Источник попросил подождать. Повторите позже.</string>
 </resources>

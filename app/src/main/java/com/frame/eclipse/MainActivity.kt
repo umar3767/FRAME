@@ -491,10 +491,10 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         { job ->
                                                             work {
-                                                                dao.restart(job.id, job.attempt)
-                                                                TransferService.start(
-                                                                    this@MainActivity
-                                                                )
+                                                                if (dao.restart(job.id, job.attempt) == 1)
+                                                                    TransferService.start(this@MainActivity)
+                                                                else if (job.retryAt > System.currentTimeMillis())
+                                                                    notify(getString(R.string.retry_later))
                                                             }
                                                         },
                                                     )
