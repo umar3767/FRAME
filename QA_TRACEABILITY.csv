@@ -1,0 +1,54 @@
+﻿ID;Требование;Раздел FRAME_MASTER;QA;Позитивная проверка;Негативная проверка;Статус новой редакции;Реализация;Тест/команда;Commit;Среда;Результат;Доказательство;Дополнительные проверки 3.1
+D01;Ввод URL, явная вставка и редактирование;8,10;Q02;Вставить допустимую ссылку: один анализ, открыть sheet;"Неверная ссылка; нет скрытого чтения clipboard, ввод сохранён";NOT RUN;;;;;;;R07,R08
+D02;Android share target cold/warm;7,8;Q02;ACTION_SEND открывает один preview;"Дубли/неоднозначный payload; не enqueue без подтверждения";NOT RUN;;;;;;;R07
+D03;Реальные title/duration/thumbnail;4,10;Q02;Metadata отображается из источника;"Ошибка/отмена; старый request не заменяет новый";NOT RUN;;;;;;;R08,R17
+D04;Только доступные 144p–2160p;4,10;Q02,Q03;"Выбор exact 1080p/доступного ниже; probe результата";Нет exact quality: повторный выбор, не скрытый downgrade;NOT RUN;;;;;;;R11
+D05;Реальные байты/скорость/ETA/этап/прогресс;3,4,11;Q04;Известный total, измеренные speed и ETA;Unknown total/processing: нет ложных процентов/100%;NOT RUN;;;;;;;R10
+D06;Фоновая загрузка при lock/background в рамках ОС;5,11;Q04,Q10;Реальная задача продолжает допустимым механизмом;OS timeout/permission denied: checkpoint и понятное состояние;NOT RUN;;;;;;;R12,R13
+D07;Durable FIFO очередь;3,4,11;Q04,Q08;Enqueue нескольких задач, restart восстанавливает порядок;Дубликат tap, гонка claim: один writer;NOT RUN;;;;;;;R04,R09
+D08;Pause/resume при поддержке;4,5,11;Q04;Valid range/ETag возобновляет каждую дорожку;Wrong validator/200 вместо 206: restart без склейки;NOT RUN;;;;;;;R06
+D09;Bounded retry transient;4,5;Q04;Disconnect/reconnect и retry backoff;Restricted/429/timeout: уважать Retry-After, нет infinite loop;NOT RUN;;;;;;;R04,R12
+D10;Выбор элементов разрешённого source playlist;10;Q02,Q04;Preview/select/dedupe/confirm size;"Unknown size/отмена; не скачивать все автоматически";NOT RUN;;;;;;;R23
+V01;Fullscreen и back;13;Q06;Открыть fullscreen/вернуться;"Back из overlay; lock не ловушка";NOT RUN;;;;;;;R27,R35
+V02;Portrait/landscape и aspect;13;Q06;Rotate + manual, fit видео;Vertical/shorts, paused rotation: нет stretch/autoplay;NOT RUN;;;;;;;R11,R27
+V03;Double tap seek;13;Q06;Лево/право ±10с;Clamp ends, single tap не конфликтует;NOT RUN;;;;;;;R27,R35
+V04;Hold right 2x;13;Q06;Удержание ускоряет и восстанавливает прошлую speed;Cancel/rotation/multitouch restore, paused не играет;NOT RUN;;;;;;;R27
+V05;Hold left repeat backward seek;13;Q06;Повторные bounded seeks;Cancel/lock прекращает работу, не reverse decode;NOT RUN;;;;;;;R27
+V06;Playback speed .25–3x где поддерживается;13;Q06;Скорость реально меняется;Unsupported codec/speed: понятное сообщение;NOT RUN;;;;;;;R27
+V07;Scrub + throttled frame preview;13;Q06;Drag/commit final seek, preview ≤5fps;"Cancel restores; unsupported preview → время";NOT RUN;;;;;;;R17,R27
+V08;Save/restore position;12,13;Q06,Q08;Resume last saved position;Unknown duration, near-end, process death: no surprise autoplay;NOT RUN;;;;;;;R22,R26
+V09;Control lock/unlock;13;Q06;Lock блокирует gestures, unlock доступен;Back/accessibility работают;NOT RUN;;;;;;;R27,R35
+V10;Pinch zoom/reset;13;Q06;Zoom с сохранением aspect и reset;"Multitouch cancels hold; fit default";NOT RUN;;;;;;;R27
+V11;Embedded/sidecar subtitles;13;Q06;Показать фактический SRT/VTT/track;Нет track/invalid: без фиктивного пункта/краша;NOT RUN;;;;;;;R17
+V12;Видео pause background/lock, no auto resume;13;Q07;Lock и minimize реально останавливают playback;"Unlock/return не autoplay; no PiP/background audio";NOT RUN;;;;;;;R26
+A01;Audio screen-off;12;Q07;5мин lock: playhead растёт;Force-stop/power-off ограничение не обходить;NOT RUN;;;;;;;R26,R13
+A02;Audio background;12;Q07;Home/другое приложение, звук продолжается;Audio focus/noisy: policy pause;NOT RUN;;;;;;;R26
+A03;Media notification/lock-screen;12,16;Q07;System transport меняет actual playback;Permission denied, invalid session безопасны;NOT RUN;;;;;;;R26,R29
+A04;Bluetooth/headset transport;12;Q07;Команды гарнитуры работают;Disconnect/noisy не приводит к неожиданному звуку;NOT RUN;;;;;;;R26
+A05;Sleep timer;12;Q07;Elapsed deadline pauses audio;Restart не возобновляет автоматически;NOT RUN;;;;;;;R25
+A06;Equalizer supported;12;Q07;Эффект применяется к текущему audio session;Unsupported/failed: объяснить, не crash;NOT RUN;;;;;;;R26
+A07;Audio speed/pitch;12;Q07;Speed меняется, pitch preserved где supported;Unsupported обработать явно;NOT RUN;;;;;;;R25,R26
+A08;Repeat off/one/all на основном экране;12;Q07;Все режимы и конец queue;State icon/семантика соответствует факту;NOT RUN;;;;;;;R25
+A09;Shuffle на основном экране;12;Q07;Stable shuffled order;Missing entry/boundary не crash;NOT RUN;;;;;;;R25
+A10;Saved audio position;12;Q07,Q08;Pause/reopen сохраняют позицию;Near-end/process death без неожиданного autoplay;NOT RUN;;;;;;;R22,R25
+A11;Audio ±10s seek жестом;12;Q07;Double tap cover ±10s;"No explicit ±10 buttons; clamp";NOT RUN;;;;;;;R27,R35
+L01;All/video/audio filters;9;Q05;Типы отбираются локально;Empty filter отличается от empty library;NOT RUN;;;;;;;R22
+L02;Title search;9;Q05;Поиск Unicode offline;"No matches; clear search";NOT RUN;;;;;;;R22
+L03;Favorites;9,12;Q05;Toggle persists, filter;Concurrent position update не перезаписывает favorite;NOT RUN;;;;;;;R15,R22
+L04;Playback history;7,9,12;Q05,Q08;Meaningful play записывает history;Preview не считается playback;NOT RUN;;;;;;;R22
+L05;Sort date/name/size;9;Q05;Все sort keys корректны;Long/Unicode/null fields не crash;NOT RUN;;;;;;;R22
+L06;Multi-select;9;Q05;Long press и count/selection;Cancel/partial failure сохраняют surviving items;NOT RUN;;;;;;;R15,R22
+L07;Rename/delete confirmation;5,9,16;Q05;Rename и подтверждённый delete;Cancel/revoked URI: не удалить чужой/внешний original;NOT RUN;;;;;;;R15
+L08;Local import;5,9;Q03,Q05;System picker, real playable import;Invalid/corrupt/revoke не публикует partial;NOT RUN;;;;;;;R14,R15,R17
+L09;Export/share;5,9;Q05;Scoped URI/copy, verified bytes;Collision/revoke: original safe;NOT RUN;;;;;;;R14,R15
+L10;Local MP4→MP3;4,9;Q03,Q05;Actual MP3 encoder/probe, original intact;Abort/corrupt source: no invalid output;NOT RUN;;;;;;;R09,R11,R15
+S01;Offline playback;5,12,13;Q07,Q10;Airplane mode cold start/audio/video;"Remote task waits; no login/network gate";NOT RUN;;;;;;;R09,R13
+S02;No registration/ads;1,15;Q10;Все локальные функции без аккаунта;Manifest/deps: no telemetry/paywalls;NOT RUN;;;;;;;R16,R28
+S03;Dark/light PLATINUM/system default;6,15,18;Q01,Q09;Theme persists, music/jobs не прерываются;No incorrect theme flash/clipping;NOT RUN;;;;;;;R19,R20,R31,R35
+S04;Storage usage;5,15;Q05;Actual bytes/class/free space;Clear cache never deletes media/checkpoints;NOT RUN;;;;;;;R14,R15
+S05;Destination selection;5,15;Q04,Q05;SAF choice for new jobs;"Revoked grant; existing media unchanged";NOT RUN;;;;;;;R14
+S06;Configurable seek step/hold speed;13,15;Q06,Q07;Set 5/10/15/30s and hold speed, default 10/2x;"Cancel restores previous speed; no brightness/volume gestures";NOT RUN;;;;;;;R27
+S07;Wi-Fi-only toggle;5,15;Q04;"Off mobile works; on waits Wi-Fi";Captive portal/unvalidated network not success;NOT RUN;;;;;;;R12
+S08;Downloader/app update check;15,20;Q10;Async startup + manual, verified release metadata;"Private feed inaccessible: honest unavailable; no secret/runtime bypass";NOT RUN;;;;;;;R28,R34
+S09;In-place update data retained;1,20;Q08,Q10;Actual published signed APK → exact signed candidate;Wrong cert/code blocks, no uninstall;NOT RUN;;;;;;;R02,R33,R34
+X01;Queue previous/next + mini audio player;12,14;Q07,Q09;Prev/next, mini play/next, collapse/full continuous audio;"Paused remains visible; hide without stop; video hides mini";NOT RUN;;;;;;;R21,R25,R26,R31,R35
