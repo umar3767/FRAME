@@ -31,4 +31,8 @@ def verify(report, baseline):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).read_text(), set(Path(sys.argv[2]).read_text().splitlines()))
+    report, *manifests = sys.argv[1:]
+    if not manifests:
+        raise SystemExit("Expected at least one scenario manifest")
+    required = {name for path in manifests for name in Path(path).read_text().splitlines() if name}
+    verify(Path(report).read_text(), required)

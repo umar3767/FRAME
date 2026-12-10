@@ -306,7 +306,9 @@ class TransferService : Service() {
             val mp3 = row.kind == "MP3"
             val output = File(directory, if (mp3) "result.mp3" else "result.mp4")
             transition(Stage.PROCESSING)
-            app.engine.convert(inputs, output, mp3, row.silentVideo)
+            if (local) app.media.readMedia(row.source.removePrefix("media:")) {
+                app.engine.convert(inputs, output, mp3, row.silentVideo)
+            } else app.engine.convert(inputs, output, mp3, row.silentVideo)
             transition(Stage.VERIFYING)
             app.engine.verify(output, mp3, row.quality, row.expectedDurationMs, row.silentVideo)
             app.media.publish(id, row.title, output, destination = row.destination, attempt = attempt)
@@ -324,7 +326,8 @@ class TransferService : Service() {
             if (!local && app.prefs.values.first()[Preferences.wifi] == true && !wifi() &&
                 dao.stage(id, attempt, Stage.WAITING_WIFI) == 1) return
             if (!local && !online() && dao.stage(id, attempt, Stage.WAITING_NETWORK) == 1) return
-            if (!local && row.retries < 3) {
+            val networkStage = dao.job(id)?.stage in listOf(Stage.RESOLVING, Stage.DOWNLOADING)
+            if (!local && networkStage && row.retries < 3) {
                 val backoff = listOf(2000L, 5000L, 15000L)[row.retries] + Random.nextLong(300)
                 dao.scheduleRetry(id, attempt, getString(R.string.disconnected), System.currentTimeMillis() + backoff)
             } else dao.stage(id, attempt, Stage.FAILED, getString(R.string.io_failed))

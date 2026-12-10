@@ -28,6 +28,38 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
 
     private val publicationLock = Mutex()
     private val dao = db.catalog()
+    private val readers = mutableMapOf<String, Int>()
+    private val writers = mutableSetOf<String>()
+    private val deleting get() = File(context.filesDir, "pending-deletions")
+
+    internal suspend fun <T> readMedia(id: String, block: suspend () -> T): T {
+        synchronized(readers) {
+            check(id !in writers) { context.getString(R.string.file_busy) }
+            readers[id] = (readers[id] ?: 0) + 1
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(readers) {
+                val left = readers.getValue(id) - 1
+                if (left == 0) readers.remove(id) else readers[id] = left
+            }
+        }
+    }
+
+    private suspend fun <T> writeMedia(id: String, block: suspend () -> T): T {
+        synchronized(readers) {
+            check(id !in readers && writers.add(id)) { context.getString(R.string.file_busy) }
+        }
+        try {
+            return block()
+        } finally {
+            synchronized(readers) { writers.remove(id) }
+        }
+    }
+
+    suspend fun rename(id: String, title: String) = writeMedia(id) { dao.rename(id, title) }
+
 
     fun file(item: Media) = File(root, item.fileName)
 
@@ -233,12 +265,21 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
 
     suspend fun recover() =
         withContext(Dispatchers.IO) {
+            for (pending in deleting.listFiles().orEmpty()) {
+                if (!java.nio.file.Files.isRegularFile(pending.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue
+                writeMedia(pending.name) {
+                    val item = dao.find(pending.name)
+                    if (item == null) pending.delete()
+                    else if (!file(item).exists()) check(pending.renameTo(file(item)))
+                }
+            }
             publicationLock.withLock {
                 for (entry in dao.pending()) {
                     try {
                         replay(entry)
                     } catch (e: Exception) {
-                        if (e is CancellationException) throw e
+                        currentCoroutineContext().ensureActive()
+                        if (dao.job(entry.jobId)?.stage == Stage.CANCELLED) continue
                         dao.job(entry.jobId)?.let {
                             dao.stage(
                                 it.id,
@@ -342,15 +383,30 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         return digest.digest()
     }
 
-    suspend fun delete(item: Media) =
+    suspend fun delete(item: Media, beforeRemove: suspend () -> Unit = {}) =
         withContext(Dispatchers.IO) {
-            val original = file(item)
-            if (original.exists())
-                check(original.delete()) { context.getString(R.string.delete_failed) }
-            dao.remove(item.id)
+            writeMedia(item.id) {
+                beforeRemove()
+                check(File(item.id).name == item.id && item.id !in listOf("", ".", ".."))
+                val original = file(item)
+                val pending = File(deleting, item.id)
+                if (original.exists()) {
+                    check(deleting.isDirectory || deleting.mkdir())
+                    check(!pending.exists() && original.renameTo(pending)) { context.getString(R.string.delete_failed) }
+                }
+                try {
+                    withContext(NonCancellable) { dao.remove(item.id) }
+                } catch (e: Exception) {
+                    if (pending.exists() && !original.exists()) pending.renameTo(original)
+                    throw e
+                }
+                // If unlink fails, startup can retry from the committed catalog state.
+                pending.delete()
+            }
+            Unit
         }
 
-    suspend fun export(item: Media, uri: Uri) =
+    suspend fun export(item: Media, uri: Uri) = readMedia(item.id) {
         withContext(Dispatchers.IO) {
             val original = file(item)
             check(original.isFile && original.length() == item.bytes) {
@@ -363,4 +419,5 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
                 original.inputStream().use { check(it.copyTo(out) == item.bytes) }
             }
         }
+    }
 }

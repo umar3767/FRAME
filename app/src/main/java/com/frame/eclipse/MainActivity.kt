@@ -759,7 +759,7 @@ class MainActivity : ComponentActivity() {
                             TextButton(
                                 enabled = newTitle.isNotBlank(),
                                 onClick = {
-                                    work { dao.rename(id, Rules.title(newTitle)) }
+                                    work { app.media.rename(id, Rules.title(newTitle)) }
                                     renameId = null
                                 },
                             ) {
@@ -789,7 +789,8 @@ class MainActivity : ComponentActivity() {
                                 ) +
                                     " · " +
                                     bytes(remove.sumOf { it.bytes }) +
-                                    getString(R.string.originals_preserved)
+                                    getString(R.string.originals_preserved) +
+                                    (if (remove.any { it.id == audioId }) getString(R.string.delete_stops_playback) else "")
                             )
                         },
                         confirmButton = {
@@ -797,13 +798,27 @@ class MainActivity : ComponentActivity() {
                                 onClick = {
                                     deleted = arrayListOf()
                                     work {
+                                        var removed = 0
+                                        var reason: String? = null
                                         for (m in remove) {
-                                            if (m.id == audioId) {
-                                                controller?.stop()
-                                                controller?.clearMediaItems()
+                                            try {
+                                                app.media.delete(m) {
+                                                    withContext(Dispatchers.Main.immediate) {
+                                                        controller?.let { player ->
+                                                            if (player.currentMediaItem?.mediaId == m.id) player.pause()
+                                                            for (i in player.mediaItemCount - 1 downTo 0)
+                                                                if (player.getMediaItemAt(i).mediaId == m.id) player.removeMediaItem(i)
+                                                        }
+                                                    }
+                                                }
+                                                removed++
+                                            } catch (e: Exception) {
+                                                if (e is CancellationException) throw e
+                                                reason = if (e.message == getString(R.string.file_busy))
+                                                    getString(R.string.file_busy) else getString(R.string.delete_failed)
                                             }
-                                            app.media.delete(m)
                                         }
+                                        if (reason != null) notify(getString(R.string.delete_count, removed, remove.size, reason))
                                     }
                                 }
                             ) {

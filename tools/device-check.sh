@@ -53,7 +53,7 @@ mkdir -p evidence/screens
 adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
-python3 tools/check-device-results.py evidence/device-tests.txt tools/baseline-device-tests.txt || result=1
+python3 tools/check-device-results.py evidence/device-tests.txt tools/baseline-device-tests.txt tools/core-device-tests.txt || result=1
 for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
     # Report each source independently, even if instrumentation transport fails.
     # The required authorized-source job still checks the original JUnit evidence.

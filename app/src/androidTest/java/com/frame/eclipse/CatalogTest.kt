@@ -363,6 +363,42 @@ class CatalogTest {
     }
 
     @Test
+    fun activeReaderBlocksDeletionAndCrashBeforeIndexRemovalRestoresBytes() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = UUID.randomUUID().toString()
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val isolated = File(ctx.cacheDir, id).apply { mkdirs() }
+        val repo = MediaRepository(object : android.content.ContextWrapper(ctx) {
+            override fun getFilesDir(): File = isolated
+        }, db)
+        val item = Media(id, "Файл", "$id.mp3", "audio/mpeg", 1000, 3, 0, 1)
+        val bytes = byteArrayOf(7, 8, 9)
+        try {
+            val dao = db.catalog()
+            dao.add(item)
+            repo.file(item).writeBytes(bytes)
+            repo.readMedia(id) {
+                assertTrue(runCatching { repo.delete(item) }.isFailure)
+                assertNotNull(dao.find(id))
+                assertArrayEquals(bytes, repo.file(item).readBytes())
+            }
+            val pending = File(File(isolated, "pending-deletions").apply { mkdirs() }, id)
+            assertTrue(repo.file(item).renameTo(pending))
+            repo.recover()
+            repo.recover()
+            assertArrayEquals(bytes, repo.file(item).readBytes())
+            assertFalse(pending.exists())
+            repo.delete(item)
+            assertNull(dao.find(id))
+            assertFalse(repo.file(item).exists())
+        } finally {
+            isolated.deleteRecursively()
+            db.close()
+        }
+        Unit
+    }
+
+    @Test
     fun changedDestinationCannotCompleteRecoveredPublication() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val app = ctx.applicationContext as FrameApp

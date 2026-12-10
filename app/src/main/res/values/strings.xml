@@ -248,4 +248,7 @@
   <string name="source_link">Ссылка на файл</string>
   <string name="source_again">Для продолжения вставьте ту же ссылку. Её параметры доступны только до закрытия процесса.</string>
   <string name="source_mismatch">Ссылка отличается от исходной. Для другого файла создайте новую загрузку.</string>
+  <string name="file_busy">Файл используется. Дождитесь завершения операции.</string>
+  <string name="delete_count">Удалено %1$d из %2$d. %3$s</string>
+  <string name="delete_stops_playback">" Воспроизведение выбранного файла остановится."</string>
 </resources>
