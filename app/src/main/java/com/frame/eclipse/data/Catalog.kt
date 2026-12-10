@@ -36,11 +36,12 @@ enum class Stage {
     WAITING_NETWORK,
     WAITING_WIFI,
     WAITING_STORAGE,
+    NEEDS_SOURCE,
     FAILED,
     CANCELLED,
 }
 
-@Entity(tableName = "jobs")
+@Entity(tableName = "jobs", indices = [Index(value = ["confirmationId", "ordinal"], unique = true)])
 data class JobRow(
     @PrimaryKey val id: String,
     val source: String,
@@ -57,6 +58,8 @@ data class JobRow(
     val problem: String? = null,
     @ColumnInfo(defaultValue = "0") val resumable: Boolean = false,
     @ColumnInfo(defaultValue = "0") val retries: Int = 0,
+    val confirmationId: String? = null,
+    @ColumnInfo(defaultValue = "0") val ordinal: Int = 0,
     @ColumnInfo(defaultValue = "0") val commitDecided: Boolean = false,
     @ColumnInfo(defaultValue = "0") val retryAt: Long = 0,
     val expectedDurationMs: Long? = null,
@@ -124,6 +127,25 @@ interface Catalog {
 
     @Insert suspend fun enqueue(jobs: List<JobRow>)
 
+    @Query("SELECT * FROM jobs WHERE confirmationId=:id ORDER BY ordinal")
+    suspend fun confirmed(id: String): List<JobRow>
+
+    @Transaction
+    suspend fun enqueueConfirmed(rows: List<JobRow>): Boolean {
+        val confirmation = requireNotNull(rows.first().confirmationId)
+        require(rows.withIndex().all { (index, row) -> row.confirmationId == confirmation && row.ordinal == index })
+        val existing = confirmed(confirmation)
+        if (existing.isEmpty()) {
+            enqueue(rows)
+            return true
+        }
+        check(existing.size == rows.size && existing.zip(rows).all { (old, new) ->
+            old.id == new.id && old.source == new.source && old.kind == new.kind &&
+                old.quality == new.quality && old.destination == new.destination
+        })
+        return false
+    }
+
     @Query("SELECT * FROM jobs WHERE stage='QUEUED' AND retryAt<=:now ORDER BY created, rowid LIMIT 1")
     suspend fun next(now: Long = System.currentTimeMillis()): JobRow?
 
@@ -154,6 +176,7 @@ interface Catalog {
     suspend fun stage(id: String, attempt: Int, stage: Stage, problem: String? = null): Int {
         val allowed =
             when (stage) {
+                Stage.NEEDS_SOURCE,
                 Stage.DOWNLOADING -> listOf(Stage.RESOLVING)
                 Stage.PROCESSING,
                 Stage.WAITING_WIFI,
@@ -210,7 +233,7 @@ interface Catalog {
     suspend fun cancel(id: String, attempt: Int): Int
 
     @Query(
-        "UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0,retryAt=0 WHERE id=:id AND attempt=:attempt AND retryAt<=:now AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','WAITING_STORAGE')"
+        "UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0,retryAt=0 WHERE id=:id AND attempt=:attempt AND retryAt<=:now AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','WAITING_STORAGE','NEEDS_SOURCE')"
     )
     suspend fun restart(id: String, attempt: Int, now: Long = System.currentTimeMillis()): Int
 
@@ -232,8 +255,9 @@ interface Catalog {
 
 @Database(
     entities = [Media::class, JobRow::class, Publication::class],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    version = 5,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

@@ -244,4 +244,8 @@
   <string name="waiting_storage">Недостаточно места. Освободите память и возобновите загрузку.</string>
   <string name="extractor_wifi_policy">Для этого источника нельзя гарантировать передачу только по Wi-Fi. В режиме «Только Wi-Fi» доступны прямые ссылки на медиа.</string>
   <string name="retry_later">Источник попросил подождать. Повторите позже.</string>
+  <string name="needs_source">Нужна исходная ссылка</string>
+  <string name="source_link">Ссылка на файл</string>
+  <string name="source_again">Для продолжения вставьте ту же ссылку. Её параметры доступны только до закрытия процесса.</string>
+  <string name="source_mismatch">Ссылка отличается от исходной. Для другого файла создайте новую загрузку.</string>
 </resources>

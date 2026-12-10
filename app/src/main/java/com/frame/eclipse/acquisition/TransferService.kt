@@ -117,6 +117,7 @@ class TransferService : Service() {
             val attempt = intent?.getIntExtra("attempt", -1) ?: -1
             intent?.getStringExtra("cancel")?.let { id ->
                 if (dao.cancel(id, attempt) > 0) {
+                    app.sourceLinks.forget(id)
                     if (id == currentId && attempt == currentAttempt) current?.cancel()
                     else runCatching { app.media.cleanCancelled(id) }
                         .onFailure { if (it is CancellationException) throw it }
@@ -202,6 +203,11 @@ class TransferService : Service() {
         try {
             // A verified publication may still need a destination write after a restart.
             if (app.media.resumePublication(id)) return
+            val source = app.sourceLinks.resolve(row)
+            if (source == null) {
+                transition(Stage.NEEDS_SOURCE)
+                return
+            }
             if (!local && !online()) {
                 transition(Stage.WAITING_NETWORK)
                 return
@@ -222,7 +228,7 @@ class TransferService : Service() {
                         )
                     )
                 } else {
-                    val urls = app.engine.streams(row.source, row.quality, row.silentVideo)
+                    val urls = app.engine.streams(source, row.quality, row.silentVideo)
                     transition(Stage.DOWNLOADING)
                     var prior = 0L
                     val start = SystemClock.elapsedRealtime()
@@ -235,8 +241,8 @@ class TransferService : Service() {
                                 marker.readText()
                             else null
                         val offset = if (validator == null) 0L else temp.length()
-                        app.engine.http
-                            .open(url, if (offset > 0) "bytes=$offset-" else null, validator)
+                        app.engine.http.cancellable { http ->
+                            http.open(url, if (offset > 0) "bytes=$offset-" else null, validator)
                             .use { response ->
                                 if (
                                     offset > 0 &&
@@ -292,6 +298,7 @@ class TransferService : Service() {
                                     }
                                 }
                             }
+                        }
                         prior += temp.length()
                         temp
                     }
@@ -347,6 +354,7 @@ class TransferService : Service() {
             val interrupted = !currentCoroutineContext().isActive
             withContext(NonCancellable + Dispatchers.IO) {
                 val state = dao.job(id)?.stage
+                if (state in listOf(Stage.COMPLETE, Stage.CANCELLED)) app.sourceLinks.forget(id)
                 if (state == Stage.CANCELLED) {
                     // Keep a failed cleanup journal for recovery if a provider went offline.
                     runCatching { app.media.cleanCancelled(id) }
@@ -354,6 +362,7 @@ class TransferService : Service() {
                     state !in
                         listOf(
                             Stage.PAUSED,
+                            Stage.NEEDS_SOURCE,
                             Stage.WAITING_STORAGE,
                             Stage.WAITING_WIFI,
                             Stage.WAITING_NETWORK,

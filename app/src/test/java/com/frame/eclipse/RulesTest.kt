@@ -40,6 +40,25 @@ class RulesTest {
     }
 
     @Test
+    fun privateSourceOnlyLivesInTheCurrentProcess() {
+        val url = "https://media.example.org/file.mp4?signature=example"
+        val store = com.frame.eclipse.data.SourceLinks()
+        val row = com.frame.eclipse.data.JobRow("key", url, "Файл", "MP4", 720, null, 1)
+        val saved = store.prepare(row)
+        assertFalse(saved.source.contains("example"))
+        assertEquals(url, store.resolve(saved))
+        val restored = com.frame.eclipse.data.SourceLinks()
+        assertNull(restored.resolve(saved))
+        assertFalse(restored.supply(saved, "https://other.example.org/file.mp4?signature=example"))
+        assertTrue(restored.supply(saved, url))
+        assertEquals(url, restored.resolve(saved))
+        restored.forget(saved.id)
+        assertNull(restored.resolve(saved))
+        val direct = row.copy(source = "https://media.example.org/file.mp4")
+        assertEquals(direct, store.prepare(direct))
+    }
+
+    @Test
     fun canonicalMediaSources() {
         val id = "YE7VzlLtp-4"
         val expected = "https://www.youtube.com/watch?v=$id"

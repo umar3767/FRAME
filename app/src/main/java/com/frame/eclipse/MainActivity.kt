@@ -95,6 +95,11 @@ class MainActivity : ComponentActivity() {
                         .orEmpty()
     }
 
+    private val sourceSaver = Saver<MutableState<String?>, String>(
+        save = { state -> state.value?.takeUnless { SourceLinks.descriptor(it).startsWith("link:") } },
+        restore = { mutableStateOf(it) },
+    )
+
     @Composable
     private fun Frame() {
         val app = application as FrameApp
@@ -115,16 +120,20 @@ class MainActivity : ComponentActivity() {
             }
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var route by rememberSaveable { mutableStateOf("") }
-        var url by rememberSaveable { mutableStateOf("") }
-        var review by rememberSaveable { mutableStateOf<String?>(null) }
+        var url by rememberSaveable(stateSaver = Saver<String, String>(
+            save = { text -> text.takeUnless { SourceLinks.descriptor(it).startsWith("link:") } }, restore = { it }
+        )) { mutableStateOf("") }
+        var review by rememberSaveable(saver = sourceSaver) { mutableStateOf<String?>(null) }
+        var confirmation by rememberSaveable { mutableStateOf(UUID.randomUUID().toString()) }
         var reviewAudio by rememberSaveable { mutableStateOf<Boolean?>(null) }
-        var replacement by rememberSaveable { mutableStateOf<String?>(null) }
+        var replacement by rememberSaveable(saver = sourceSaver) { mutableStateOf<String?>(null) }
         var explicitVideo by remember { mutableStateOf(false) }
         var videoId by rememberSaveable { mutableStateOf<String?>(null) }
         var menuId by rememberSaveable { mutableStateOf<String?>(null) }
         var renameId by rememberSaveable { mutableStateOf<String?>(null) }
         var newTitle by rememberSaveable { mutableStateOf("") }
         var deleted by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+        var sourceJob by remember { mutableStateOf<JobRow?>(null) }
         var exportId by rememberSaveable { mutableStateOf<String?>(null) }
         var controller by remember { mutableStateOf<MediaController?>(null) }
         var audioId by remember { mutableStateOf<String?>(null) }
@@ -154,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 notify(getString(R.string.single_https))
                 return
             }
+            confirmation = UUID.randomUUID().toString()
             reviewAudio = preferredAudio
             review = normalized
         }
@@ -289,7 +299,14 @@ class MainActivity : ComponentActivity() {
             }
         fun enqueue(rows: List<JobRow>) {
             work {
-                dao.enqueue(rows)
+                val safe = rows.map(app.sourceLinks::prepare)
+                try {
+                    if (safe.first().confirmationId == null) dao.enqueue(safe)
+                    else dao.enqueueConfirmed(safe)
+                } catch (e: Exception) {
+                    rows.forEach { app.sourceLinks.forget(it.id) }
+                    throw e
+                }
                 TransferService.start(this@MainActivity)
                 route = ""
                 tab = 2
@@ -491,7 +508,9 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         { job ->
                                                             work {
-                                                                if (dao.restart(job.id, job.attempt) == 1)
+                                                                if (app.sourceLinks.resolve(job) == null && dao.pending(job.id) == null)
+                                                                    sourceJob = job
+                                                                else if (dao.restart(job.id, job.attempt) == 1)
                                                                     TransferService.start(this@MainActivity)
                                                                 else if (job.retryAt > System.currentTimeMillis())
                                                                     notify(getString(R.string.retry_later))
@@ -589,15 +608,17 @@ class MainActivity : ComponentActivity() {
                             val dest = prefs[Preferences.destination]?.ifBlank { null }
                             review = null
                             enqueue(
-                                sources.map { s ->
+                                sources.mapIndexed { ordinal, s ->
                                     JobRow(
-                                        UUID.randomUUID().toString(),
+                                        UUID.nameUUIDFromBytes("$confirmation/$ordinal".toByteArray()).toString(),
                                         s.url,
                                         s.title,
                                         if (height == null) "MP3" else "MP4",
                                         height,
                                         dest,
                                         System.currentTimeMillis(),
+                                        confirmationId = confirmation,
+                                        ordinal = ordinal,
                                         expectedDurationMs = s.duration,
                                         silentVideo = height != null && !s.audio,
                                     )
@@ -605,6 +626,32 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
+                sourceJob?.let { job ->
+                    var input by remember(job.id) { mutableStateOf("") }
+                    var invalid by remember(job.id) { mutableStateOf(false) }
+                    AlertDialog(
+                        onDismissRequest = { sourceJob = null },
+                        title = { Text(getString(R.string.needs_source)) },
+                        text = {
+                            OutlinedTextField(value = input, onValueChange = { input = it; invalid = false },
+                                singleLine = true, isError = invalid,
+                                label = { Text(getString(R.string.source_link)) },
+                                supportingText = { Text(getString(if (invalid) R.string.source_mismatch else R.string.source_again)) })
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                if (app.sourceLinks.supply(job, input)) {
+                                    sourceJob = null
+                                    work {
+                                        if (dao.restart(job.id, job.attempt) == 1) TransferService.start(this@MainActivity)
+                                        else if (job.retryAt > System.currentTimeMillis()) notify(getString(R.string.retry_later))
+                                    }
+                                } else invalid = true
+                            }) { Text(getString(R.string.resume_download)) }
+                        },
+                        dismissButton = { TextButton(onClick = { sourceJob = null }) { Text(getString(R.string.cancel)) } },
+                    )
                 }
                 replacement?.let { s ->
                     AlertDialog(

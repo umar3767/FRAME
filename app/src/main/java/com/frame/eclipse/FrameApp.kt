@@ -32,6 +32,7 @@ class FrameApp : Application() {
         storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
     }
 
+    internal val sourceLinks = SourceLinks()
     val db by lazy { Room.databaseBuilder(this, FrameDb::class.java, "frame.db").build() }
     val media by lazy { MediaRepository(this, db) }
     val prefs by lazy { Preferences(this) }

@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.frame.eclipse.acquisition.HttpMedia
 import com.frame.eclipse.acquisition.SourceUnavailable
 import java.io.IOException
+import kotlinx.coroutines.launch
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.*
@@ -57,6 +58,24 @@ class HttpMediaTest {
             assertTrue(source.audio)
             assertTrue(requireNotNull(source.duration) in 1900L..2100L)
         }
+    }
+
+    @Test
+    fun cancellingDuringAResponseCancelsTheOwningCall() = kotlinx.coroutines.runBlocking {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            response(chain.request(), 200, byteArrayOf(1)).build()
+        }.build()
+        val started = kotlinx.coroutines.CompletableDeferred<Call>()
+        val media = HttpMedia(instrumentation.targetContext, object : Call.Factory {
+            override fun newCall(request: Request): Call = client.newCall(request).also { started.complete(it) }
+        })
+        val request = launch(kotlinx.coroutines.Dispatchers.IO) {
+            media.cancellable { it.open(url).use { kotlinx.coroutines.awaitCancellation() } }
+        }
+        val call = started.await()
+        request.cancel()
+        kotlinx.coroutines.withTimeout(3000) { request.join() }
+        assertTrue(call.isCanceled())
     }
 
     @Test

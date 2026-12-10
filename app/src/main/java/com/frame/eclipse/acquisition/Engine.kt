@@ -136,14 +136,14 @@ class Engine(private val context: Context) {
 
     suspend fun latestDownloaderVersion(): String =
         withContext(Dispatchers.IO) {
-            http.open("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest").use { response
+            http.cancellable { adapter -> adapter.open("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest").use { response
                 ->
                 val source = requireNotNull(response.body).source()
                 require(!source.request(512 * 1024L + 1))
                 JSONObject(source.readUtf8()).getString("tag_name").also {
                     require(it.matches(Regex("[0-9.]+")))
                 }
-            }
+            } }
         }
 
     suspend fun versions(): String =
@@ -192,7 +192,7 @@ class Engine(private val context: Context) {
             val url = Rules.sourceUrl(input)
             val uri = Rules.url(url)
             if (uri.host.lowercase() !in Rules.youtubeHosts)
-                return@withContext listOf(http.inspect(url))
+                return@withContext listOf(http.cancellable { it.inspect(url) })
             if (uri.path == "/playlist") {
                 val data =
                     JSONObject(

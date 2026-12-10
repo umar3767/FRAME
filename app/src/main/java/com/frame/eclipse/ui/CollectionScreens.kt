@@ -535,6 +535,7 @@ fun Downloads(
                             Stage.FAILED,
 
                             Stage.INTERRUPTED,
+                            Stage.NEEDS_SOURCE,
                             Stage.WAITING_STORAGE,
                             Stage.WAITING_NETWORK,
                             Stage.WAITING_WIFI ->
@@ -635,6 +636,7 @@ fun stageText(context: android.content.Context, stage: Stage) =
         Stage.CANCELLED -> context.getString(R.string.cancelled)
         Stage.INTERRUPTED -> context.getString(R.string.interrupted)
         Stage.WAITING_NETWORK -> context.getString(R.string.waiting_network)
+        Stage.NEEDS_SOURCE -> context.getString(R.string.needs_source)
         Stage.WAITING_STORAGE -> context.getString(R.string.waiting_storage)
         Stage.WAITING_WIFI -> context.getString(R.string.waiting_wifi)
         Stage.FAILED -> context.getString(R.string.failed)

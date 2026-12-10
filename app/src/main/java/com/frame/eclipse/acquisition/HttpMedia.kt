@@ -6,6 +6,8 @@ import com.frame.eclipse.R
 import com.frame.eclipse.domain.Rules
 import java.io.IOException
 import okhttp3.*
+import kotlinx.coroutines.*
+import java.util.concurrent.atomic.AtomicReference
 
 /** The UI may display only these application-owned messages, never source diagnostics. */
 class SourceUnavailable(val resource: Int, context: android.content.Context, val retryAt: Long? = null) :
@@ -72,6 +74,33 @@ internal constructor(
             return length < 0 || length == actual.length
         }
 
+    }
+
+    /** The block reads one response at a time, including redirect and metadata range requests. */
+    internal suspend fun <T> cancellable(block: suspend (HttpMedia) -> T): T = coroutineScope {
+        val owner = coroutineContext.job
+        val active = AtomicReference<Call?>()
+        val scoped = HttpMedia(context, object : Call.Factory {
+            override fun newCall(request: Request): Call {
+                val call = calls.newCall(request)
+                active.set(call)
+                if (!owner.isActive) call.cancel()
+                return call
+            }
+        })
+        val watcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                if (!owner.isActive) active.get()?.cancel()
+            }
+        }
+        try {
+            block(scoped)
+        } finally {
+            if (!owner.isActive) active.get()?.cancel()
+            watcher.cancel()
+        }
     }
 
     fun open(url: String, range: String? = null, validator: String? = null): Response {

@@ -194,6 +194,44 @@ class CatalogTest {
     }
 
     @Test
+    fun migrateV4ReplacesSignedSourceAndPreservesPausedJob() = runBlocking {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val ctx = test.targetContext
+        val name = "source-migration-" + UUID.randomUUID()
+        val url = "https://media.example.org/file.mp4?signature=fixture"
+        val schema = test.context.assets.open("com.frame.eclipse.data.FrameDb/4.json")
+            .bufferedReader().use { org.json.JSONObject(it.readText()).getJSONObject("database") }
+        try {
+            ctx.openOrCreateDatabase(name, 0, null).use { old ->
+                val entities = schema.getJSONArray("entities")
+                for (i in 0 until entities.length()) {
+                    val table = entities.getJSONObject(i)
+                    old.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                }
+                old.execSQL("""
+                    INSERT INTO jobs(id,source,title,kind,created,stage,attempt,bytes)
+                    VALUES('protected',?,'Файл','MP4',1,'PAUSED',2,1024)
+                """, arrayOf(url))
+                old.version = 4
+            }
+            val db = Room.databaseBuilder(ctx, FrameDb::class.java, name).build()
+            try {
+                val job = requireNotNull(db.catalog().job("protected"))
+                assertEquals(SourceLinks.descriptor(url), job.source)
+                assertEquals(1024L, job.bytes)
+                assertEquals(2, job.attempt)
+                assertEquals(Stage.PAUSED, job.stage)
+                assertNull(SourceLinks().resolve(job))
+            } finally {
+                db.close()
+            }
+        } finally {
+            ctx.deleteDatabase(name)
+        }
+        Unit
+    }
+
+    @Test
     fun clearingCoversLeavesForeignFilesAndLinkedDirectoriesIntact() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val isolated = File(ctx.cacheDir, "cover-test-" + UUID.randomUUID()).apply { mkdirs() }
@@ -301,6 +339,64 @@ class CatalogTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun duplicateConfirmationKeepsOneOrderedBatch() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val first = JobRow("a", "media:a", "А", "MP3", null, null, 1, confirmationId = "batch")
+            val batch = listOf(first, first.copy(id = "b", source = "media:b", ordinal = 1))
+            val results = (1..4).map { async(Dispatchers.IO) { dao.enqueueConfirmed(batch) } }.awaitAll()
+            assertEquals(1, results.count { it })
+            assertEquals(listOf("a", "b"), dao.confirmed("batch").map { it.id })
+            assertEquals("a", dao.next()?.id)
+            assertTrue(runCatching {
+                dao.enqueueConfirmed(listOf(first.copy(source = "media:c")))
+            }.isFailure)
+            assertEquals(2, dao.jobs().first().size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun changedDestinationCannotCompleteRecoveredPublication() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = ctx.applicationContext as FrameApp
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val repo = MediaRepository(ctx, db)
+        val id = UUID.randomUUID().toString()
+        val media = Media(id, "Сверка", "$id.mp3", "audio/mpeg", 1000, 3, 0, 1)
+        val destination = media.copy(fileName = "$id-destination.mp3")
+        val bytes = byteArrayOf(1, 2, 3)
+        try {
+            val dao = db.catalog()
+            dao.enqueue(listOf(JobRow(id, "media:fixture", media.title, "MP3", null, null, 1,
+                stage = Stage.PUBLISHING, attempt = 1)))
+            repo.file(media).writeBytes(bytes)
+            repo.file(destination).writeBytes(byteArrayOf(1, 2, 4))
+            dao.prepare(Publication(id, media, "result.mp3", "fixture", app.media.share(destination).toString(), true))
+            repo.recover()
+            assertEquals(Stage.FAILED, dao.job(id)?.stage)
+            assertNull(dao.find(id))
+            assertNotNull(dao.pending(id))
+            assertArrayEquals(bytes, repo.file(media).readBytes())
+            repo.file(destination).writeBytes(bytes)
+            repo.recover()
+            repo.recover()
+            assertEquals(Stage.COMPLETE, dao.job(id)?.stage)
+            assertEquals(1, dao.media().first().size)
+            assertNull(dao.pending(id))
+        } finally {
+            repo.file(media).delete()
+            repo.file(destination).delete()
+            repo.staging(id).deleteRecursively()
+            db.close()
+        }
+        Unit
     }
 
     @Test
