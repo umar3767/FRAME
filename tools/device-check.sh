@@ -48,12 +48,12 @@ wait "$recording_pid"
 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg"
 adb exec-out screencap -p > evidence/launch.png
 # Android's instrumentation command may exit zero even on assertion failure.
-adb shell am instrument -w -e notClass com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest "$runner" | tee evidence/device-tests.txt
+adb shell am instrument -w -r -e notClass com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest "$runner" | tee evidence/device-tests.txt
 mkdir -p evidence/screens
 adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
-grep -Eq '^OK \([1-9][0-9]* tests?\)' evidence/device-tests.txt || result=1
+python3 tools/check-device-results.py evidence/device-tests.txt tools/baseline-device-tests.txt || result=1
 for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
     # Report each source independently, even if instrumentation transport fails.
     # The required authorized-source job still checks the original JUnit evidence.
