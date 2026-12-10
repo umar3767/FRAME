@@ -279,16 +279,41 @@ class DeviceFlowTest {
                     while (!withContext(Dispatchers.Main) { player.isPlaying }) delay(50)
                 }
             suspend fun checkPaused(reason: String): Long {
-                val paused = withTimeoutOrNull(1000) {
-                    while (withContext(Dispatchers.Main) { player.playWhenReady }) delay(25)
-                    true
-                } ?: false
-                assertTrue("$reason: playWhenReady remained true after 1 second", paused)
-                val position = withContext(Dispatchers.Main) { player.currentPosition }
-                delay(1500)
-                withContext(Dispatchers.Main) {
-                    assertFalse("$reason: video is still playing", player.isPlaying)
-                    assertEquals("$reason: position advanced while paused", position, player.currentPosition)
+                // playWhenReady reports intent; the playback clock can finish settling
+                // asynchronously. Require BOTH stopped flags and an exact stable
+                // position for 250ms, all within the original one-second deadline.
+                // Do not allow a position tolerance or restart the timeout on drift.
+                val position = withTimeoutOrNull(1000) {
+                    var last: Long? = null
+                    var stableSince = 0L
+                    var settled: Long? = null
+                    while (settled == null) {
+                        val (wants, playing, current) = withContext(Dispatchers.Main) {
+                            Triple(player.playWhenReady, player.isPlaying, player.currentPosition)
+                        }
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (wants || playing) {
+                            last = null
+                            stableSince = now
+                        } else if (last != current) {
+                            last = current
+                            stableSince = now
+                        } else if (now - stableSince >= 250) {
+                            settled = current
+                        }
+                        if (settled == null) delay(25)
+                    }
+                    settled
+                } ?: error("$reason: video did not become fully paused with a stable position within 1 second")
+                // Check continuously rather than just at the end: a brief unintended
+                // resume is a regression even if the player subsequently pauses.
+                repeat(15) {
+                    delay(100)
+                    withContext(Dispatchers.Main) {
+                        assertFalse("$reason: playback intent resumed", player.playWhenReady)
+                        assertFalse("$reason: video is still playing", player.isPlaying)
+                        assertEquals("$reason: position advanced while paused", position, player.currentPosition)
+                    }
                 }
                 android.util.Log.i("FrameLifecycle", "$reason: video paused at ${position}ms")
                 return position
