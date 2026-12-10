@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.*
 import androidx.media3.session.*
@@ -64,6 +66,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) accept(intent)
         setContent { Frame() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val app = application as FrameApp
+        lifecycleScope.launch {
+            app.startup.await()
+            if (app.db.catalog().needsScheduler() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                TransferService.start(this@MainActivity)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -465,21 +477,21 @@ class MainActivity : ComponentActivity() {
                                                                     getString(R.string.file_deleted)
                                                                 )
                                                         },
-                                                        { id ->
+                                                        { job ->
                                                             TransferService.start(
                                                                 this@MainActivity,
-                                                                id,
+                                                                cancel = job,
                                                             )
                                                         },
-                                                        { id ->
+                                                        { job ->
                                                             TransferService.start(
                                                                 this@MainActivity,
-                                                                pause = id,
+                                                                pause = job,
                                                             )
                                                         },
-                                                        { id ->
+                                                        { job ->
                                                             work {
-                                                                dao.restart(id)
+                                                                dao.restart(job.id, job.attempt)
                                                                 TransferService.start(
                                                                     this@MainActivity
                                                                 )

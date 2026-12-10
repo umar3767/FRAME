@@ -29,17 +29,17 @@ class CatalogTest {
             assertEquals(0, dao.stage(job.id, 1, Stage.VERIFYING))
             assertEquals(1, dao.stage(job.id, 1, Stage.DOWNLOADING))
             dao.canResume(job.id, 1, true)
-            assertEquals(1, dao.pause(job.id))
+            assertEquals(1, dao.pause(job.id, 1))
             assertEquals(0, dao.stage(job.id, 1, Stage.PROCESSING))
-            dao.restart(job.id)
+            dao.restart(job.id, 1)
             assertEquals(1, dao.claim(job.id))
             assertEquals(0, dao.stage(job.id, 1, Stage.DOWNLOADING))
             assertEquals(0, dao.interruptAttempt(job.id, 1))
             assertEquals(1, dao.interruptAttempt(job.id, 2))
             assertEquals(Stage.INTERRUPTED, dao.job(job.id)?.stage)
-            dao.restart(job.id)
+            dao.restart(job.id, 2)
             assertEquals(1, dao.claim(job.id))
-            assertEquals(1, dao.cancel(job.id))
+            assertEquals(1, dao.cancel(job.id, 3))
             assertEquals(0, dao.stage(job.id, 1, Stage.COMPLETE))
             assertEquals(Stage.CANCELLED, dao.job(job.id)?.stage)
         } finally {
@@ -63,7 +63,7 @@ class CatalogTest {
                 assertEquals(0L, claimed.bytes)
                 assertNull(claimed.total)
                 assertEquals(1, dao.stage(job.id, attempt, Stage.DOWNLOADING))
-                assertEquals(0, dao.pause(job.id))
+                assertEquals(0, dao.pause(job.id, attempt))
                 dao.progress(job.id, attempt, 50, 100, 5)
                 dao.progress(job.id, attempt, 25, 100, 5)
                 dao.progress(job.id, attempt - 1, 90, 100, 8)
@@ -74,10 +74,65 @@ class CatalogTest {
             }
             assertEquals(Stage.FAILED, requireNotNull(dao.job(job.id)).stage)
             assertNull(dao.next())
-            dao.restart(job.id)
+            dao.restart(job.id, 4)
             assertEquals(0, requireNotNull(dao.next()).retries)
         } finally {
             db.close()
+        }
+        Unit
+    }
+
+    @Test
+    fun delayedActionsCannotAffectANewerTransferAttempt() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val job = JobRow("generation", "media:fixture", "Файл", "MP3", null, null, 1)
+            dao.enqueue(listOf(job))
+            assertEquals(1, dao.claim(job.id))
+            assertEquals(1, dao.interruptAttempt(job.id, 1))
+            dao.restart(job.id, 1)
+            assertEquals(1, dao.claim(job.id))
+            assertEquals(1, dao.stage(job.id, 2, Stage.DOWNLOADING))
+            dao.canResume(job.id, 2, true)
+            assertEquals(0, dao.pause(job.id, 1))
+            assertEquals(0, dao.cancel(job.id, 1))
+            assertEquals(1, dao.pause(job.id, 2))
+            dao.restart(job.id, 1)
+            assertEquals(Stage.PAUSED, dao.job(job.id)?.stage)
+            assertEquals(1, dao.cancel(job.id, 2))
+            dao.restart(job.id, 2)
+            assertEquals(Stage.CANCELLED, dao.job(job.id)?.stage)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun retryDelaySurvivesReopenAndLeavesOtherJobsEligible() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "backoff-" + UUID.randomUUID()
+        val first = JobRow("first", "media:1", "Первый", "MP3", null, null, 1)
+        val second = first.copy(id = "second", created = 2)
+        try {
+            Room.databaseBuilder(ctx, FrameDb::class.java, name).build().use { db ->
+                val dao = db.catalog()
+                dao.enqueue(listOf(first, second))
+                assertEquals(1, dao.claim(first.id))
+                assertEquals(1, dao.stage(first.id, 1, Stage.FAILED))
+                assertEquals(1, dao.transientRetry(first.id, 1, 5000))
+            }
+            Room.databaseBuilder(ctx, FrameDb::class.java, name).build().use { db ->
+                val dao = db.catalog()
+                assertEquals(second.id, dao.next(4999)?.id)
+                assertEquals(0, dao.claim(first.id, 4999))
+                assertEquals(first.id, dao.next(5000)?.id)
+                assertEquals(1, dao.claim(first.id, 5000))
+                assertEquals(1, dao.job(first.id)?.retries)
+            }
+        } finally {
+            ctx.deleteDatabase(name)
         }
         Unit
     }
@@ -133,6 +188,33 @@ class CatalogTest {
     }
 
     @Test
+    fun clearingCoversLeavesForeignFilesAndLinkedDirectoriesIntact() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = File(ctx.cacheDir, "cover-test-" + UUID.randomUUID()).apply { mkdirs() }
+        val wrapped = object : android.content.ContextWrapper(ctx) {
+            override fun getCacheDir(): File = isolated
+        }
+        val store = CoverStore(wrapped)
+        val art = File(isolated, "art").apply { mkdirs() }
+        val external = File(isolated, "other").apply { mkdirs() }
+        val original = File(external, "original.mp3").apply { writeText("owned") }
+        val link = File(art, "linked")
+        val entry = File(art, UUID.randomUUID().toString() + ".jpg")
+        try {
+            entry.writeText("cached")
+            java.nio.file.Files.createSymbolicLink(link.toPath(), external.toPath())
+            val unknown = File(art, "notes.txt").apply { writeText("keep") }
+            store.clear()
+            assertFalse(entry.exists())
+            assertEquals("owned", original.readText())
+            assertEquals("keep", unknown.readText())
+        } finally {
+            java.nio.file.Files.deleteIfExists(link.toPath())
+            isolated.deleteRecursively()
+        }
+    }
+
+    @Test
     fun importAndExportThroughContentUrisPreserveOriginal() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as FrameApp
@@ -182,7 +264,7 @@ class CatalogTest {
             dao.enqueue(listOf(JobRow(id, "media:test", "Отменено", "MP3", null, null, 1)))
             dao.prepare(Publication(id, data, "result.mp4", null))
             app.media.file(data).writeBytes(byteArrayOf(1, 2, 3, 4))
-            assertEquals(1, dao.cancel(id))
+            assertEquals(1, dao.cancel(id, 0))
             app.media.recover()
             assertNull(dao.find(id))
             assertNull(dao.pending(id))
@@ -193,6 +275,51 @@ class CatalogTest {
             app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
         }
         Unit
+    }
+
+    @Test
+    fun storageWaitPreservesJobAndAllowsNextEligibleTransfer() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val first = JobRow("storage", "media:a", "А", "MP3", null, null, 1)
+            val next = first.copy(id = "next", created = 2)
+            dao.enqueue(listOf(first, next))
+            assertEquals(1, dao.claim(first.id))
+            assertEquals(1, dao.stage(first.id, 1, Stage.WAITING_STORAGE))
+            assertEquals(next.id, dao.next()?.id)
+            assertEquals(0, dao.job(first.id)?.retries)
+            dao.restart(first.id, 1)
+            assertEquals(first.id, dao.next()?.id)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun commitDecisionWinsOnlyAfterVerificationAndSurvivesInterrupt() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val job = JobRow("saving", "media:fixture", "Файл", "MP3", null, null, 1,
+                stage = Stage.PUBLISHING, attempt = 3)
+            val other = job.copy(id = "cancelled")
+            dao.enqueue(listOf(job, other))
+            val media = Media(job.id, job.title, "file.mp3", "audio/mpeg", 2000, 4, 0, 1)
+            dao.prepare(Publication(job.id, media, "result.mp3", null))
+            assertEquals(0, dao.decidePublication(job.id, 2))
+            assertEquals(1, dao.decidePublication(job.id, 3))
+            assertEquals(0, dao.cancel(job.id, 3))
+            assertEquals(0, dao.interruptAttempt(job.id, 3))
+            assertEquals(1, dao.cancel(other.id, 3))
+            assertEquals(0, dao.decidePublication(other.id, 3))
+            assertEquals(Stage.CANCELLED, dao.job(other.id)?.stage)
+            assertEquals(Stage.PUBLISHING, dao.job(job.id)?.stage)
+        } finally {
+            db.close()
+        }
     }
 
     @Test

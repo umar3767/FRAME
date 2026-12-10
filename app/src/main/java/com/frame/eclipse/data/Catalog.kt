@@ -35,6 +35,7 @@ enum class Stage {
     INTERRUPTED,
     WAITING_NETWORK,
     WAITING_WIFI,
+    WAITING_STORAGE,
     FAILED,
     CANCELLED,
 }
@@ -56,6 +57,8 @@ data class JobRow(
     val problem: String? = null,
     @ColumnInfo(defaultValue = "0") val resumable: Boolean = false,
     @ColumnInfo(defaultValue = "0") val retries: Int = 0,
+    @ColumnInfo(defaultValue = "0") val commitDecided: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val retryAt: Long = 0,
     val expectedDurationMs: Long? = null,
     @ColumnInfo(defaultValue = "0") val silentVideo: Boolean = false,
 )
@@ -68,6 +71,7 @@ data class Publication(
     val tree: String?,
     val document: String? = null,
     val copied: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val creatingDocument: Boolean = false,
 )
 
 @Dao
@@ -83,10 +87,17 @@ interface Catalog {
 
     @Query("DELETE FROM publications WHERE jobId=:id") suspend fun indexed(id: String)
 
+    @Query("""
+        UPDATE jobs SET commitDecided=1
+        WHERE id=:id AND attempt=:attempt AND stage='PUBLISHING'
+          AND EXISTS (SELECT 1 FROM publications WHERE jobId=:id AND (tree IS NULL OR copied=1))
+    """)
+    suspend fun decidePublication(id: String, attempt: Int): Int
+
     @Query(
-        "UPDATE jobs SET stage='COMPLETE',problem=NULL WHERE id=:id AND stage NOT IN ('CANCELLED','COMPLETE')"
+        "UPDATE jobs SET stage='COMPLETE',problem=NULL WHERE id=:id AND stage='PUBLISHING' AND commitDecided=1"
     )
-    suspend fun complete(id: String)
+    suspend fun complete(id: String): Int
 
     @Query(
         "UPDATE jobs SET stage='PUBLISHING',problem=NULL WHERE id=:id AND stage NOT IN ('CANCELLED','COMPLETE') AND EXISTS (SELECT 1 FROM publications WHERE jobId=:id)"
@@ -113,15 +124,21 @@ interface Catalog {
 
     @Insert suspend fun enqueue(jobs: List<JobRow>)
 
-    @Query("SELECT * FROM jobs WHERE stage='QUEUED' ORDER BY created, rowid LIMIT 1")
-    suspend fun next(): JobRow?
+    @Query("SELECT * FROM jobs WHERE stage='QUEUED' AND retryAt<=:now ORDER BY created, rowid LIMIT 1")
+    suspend fun next(now: Long = System.currentTimeMillis()): JobRow?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM jobs WHERE stage IN ('QUEUED','WAITING_WIFI','WAITING_NETWORK'))")
+    suspend fun needsScheduler(): Boolean
+
+    @Query("SELECT MIN(retryAt) FROM jobs WHERE stage='QUEUED'")
+    suspend fun earliestQueued(): Long?
 
     @Query("SELECT * FROM jobs WHERE id=:id") suspend fun job(id: String): JobRow?
 
     @Query(
-        "UPDATE jobs SET stage='RESOLVING',attempt=attempt+1,resumable=0,bytes=0,speed=NULL,total=NULL,problem=NULL WHERE id=:id AND stage='QUEUED'"
+        "UPDATE jobs SET stage='RESOLVING',retryAt=0,attempt=attempt+1,resumable=0,bytes=0,speed=NULL,total=NULL,problem=NULL WHERE id=:id AND stage='QUEUED' AND retryAt<=:now"
     )
-    suspend fun claim(id: String): Int
+    suspend fun claim(id: String, now: Long = System.currentTimeMillis()): Int
 
     @Query(
         "UPDATE jobs SET stage=:stage, problem=:problem WHERE id=:id AND attempt=:attempt AND stage IN (:previous)"
@@ -143,6 +160,7 @@ interface Catalog {
                 Stage.WAITING_NETWORK -> listOf(Stage.RESOLVING, Stage.DOWNLOADING)
                 Stage.VERIFYING -> listOf(Stage.PROCESSING)
                 Stage.PUBLISHING -> listOf(Stage.VERIFYING)
+                Stage.WAITING_STORAGE,
                 Stage.FAILED ->
                     listOf(
                         Stage.RESOLVING,
@@ -166,31 +184,37 @@ interface Catalog {
     )
     suspend fun canResume(id: String, attempt: Int, supported: Boolean)
 
-    @Query("UPDATE jobs SET stage='PAUSED' WHERE id=:id AND stage='DOWNLOADING' AND resumable=1")
-    suspend fun pause(id: String): Int
+    @Query("UPDATE jobs SET stage='PAUSED' WHERE id=:id AND attempt=:attempt AND stage='DOWNLOADING' AND resumable=1")
+    suspend fun pause(id: String, attempt: Int): Int
 
     @Query(
-        "UPDATE jobs SET stage='QUEUED',retries=retries+1 WHERE id=:id AND attempt=:attempt AND stage='FAILED' AND retries<3"
+        "UPDATE jobs SET stage='QUEUED',retryAt=:retryAt,retries=retries+1 WHERE id=:id AND attempt=:attempt AND stage='FAILED' AND retries<3"
     )
-    suspend fun transientRetry(id: String, attempt: Int): Int
+    suspend fun transientRetry(id: String, attempt: Int, retryAt: Long = 0): Int
+
+    @Transaction
+    suspend fun scheduleRetry(id: String, attempt: Int, problem: String, retryAt: Long) {
+        if (stage(id, attempt, Stage.FAILED, problem) == 1)
+            transientRetry(id, attempt, retryAt)
+    }
 
     @Query(
-        "UPDATE jobs SET stage='CANCELLED' WHERE id=:id AND stage NOT IN ('PUBLISHING','COMPLETE','CANCELLED')"
+        "UPDATE jobs SET stage='CANCELLED' WHERE id=:id AND attempt=:attempt AND commitDecided=0 AND stage NOT IN ('COMPLETE','CANCELLED')"
     )
-    suspend fun cancel(id: String): Int
+    suspend fun cancel(id: String, attempt: Int): Int
 
     @Query(
-        "UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0 WHERE id=:id AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','CANCELLED')"
+        "UPDATE jobs SET stage='QUEUED',problem=NULL,retries=0,retryAt=0 WHERE id=:id AND attempt=:attempt AND stage IN ('PAUSED','INTERRUPTED','FAILED','WAITING_NETWORK','WAITING_WIFI','WAITING_STORAGE')"
     )
-    suspend fun restart(id: String)
+    suspend fun restart(id: String, attempt: Int)
 
     @Query(
-        "UPDATE jobs SET stage='INTERRUPTED' WHERE stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"
+        "UPDATE jobs SET stage='INTERRUPTED' WHERE commitDecided=0 AND stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"
     )
     suspend fun interrupt()
 
     @Query(
-        "UPDATE jobs SET stage='INTERRUPTED' WHERE id=:id AND attempt=:attempt AND stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"
+        "UPDATE jobs SET stage='INTERRUPTED' WHERE commitDecided=0 AND id=:id AND attempt=:attempt AND stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"
     )
     suspend fun interruptAttempt(id: String, attempt: Int): Int
 
@@ -202,8 +226,8 @@ interface Catalog {
 
 @Database(
     entities = [Media::class, JobRow::class, Publication::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

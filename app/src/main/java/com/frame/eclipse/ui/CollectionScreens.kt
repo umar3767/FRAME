@@ -442,9 +442,9 @@ fun Downloads(
     jobs: List<JobRow>,
     media: List<Media>,
     open: (String) -> Unit,
-    cancel: (String) -> Unit,
-    pause: (String) -> Unit,
-    retry: (String) -> Unit,
+    cancel: (JobRow) -> Unit,
+    pause: (JobRow) -> Unit,
+    retry: (JobRow) -> Unit,
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -522,7 +522,7 @@ fun Downloads(
                         }
                         if (job.stage == Stage.DOWNLOADING && job.resumable)
                             Action(Icons.Outlined.Pause, context.getString(R.string.pause_action)) {
-                                pause(job.id)
+                                pause(job)
                             }
                         when (job.stage) {
                             Stage.COMPLETE ->
@@ -533,37 +533,43 @@ fun Downloads(
                                     open(job.id)
                                 }
                             Stage.FAILED,
-                            Stage.CANCELLED,
+
                             Stage.INTERRUPTED,
+                            Stage.WAITING_STORAGE,
                             Stage.WAITING_NETWORK,
                             Stage.WAITING_WIFI ->
                                 Action(
                                     Icons.Outlined.Refresh,
                                     context.getString(R.string.restart),
                                 ) {
-                                    retry(job.id)
+                                    retry(job)
                                 }
                             Stage.PAUSED -> {
                                 Action(
                                     Icons.Outlined.PlayArrow,
                                     context.getString(R.string.resume_download),
                                 ) {
-                                    retry(job.id)
+                                    retry(job)
                                 }
                                 Action(
                                     Icons.Outlined.Close,
                                     context.getString(R.string.cancel_download),
                                 ) {
-                                    cancel(job.id)
+                                    cancel(job)
                                 }
                             }
-                            Stage.PUBLISHING -> Unit
+                            Stage.CANCELLED -> Unit
+                            Stage.PUBLISHING -> if (!job.commitDecided) {
+                                Action(Icons.Outlined.Close, context.getString(R.string.cancel_download)) {
+                                    cancel(job)
+                                }
+                            } else Unit
                             else ->
                                 Action(
                                     Icons.Outlined.Close,
                                     context.getString(R.string.cancel_download),
                                 ) {
-                                    cancel(job.id)
+                                    cancel(job)
                                 }
                         }
                     }
@@ -629,6 +635,7 @@ fun stageText(context: android.content.Context, stage: Stage) =
         Stage.CANCELLED -> context.getString(R.string.cancelled)
         Stage.INTERRUPTED -> context.getString(R.string.interrupted)
         Stage.WAITING_NETWORK -> context.getString(R.string.waiting_network)
+        Stage.WAITING_STORAGE -> context.getString(R.string.waiting_storage)
         Stage.WAITING_WIFI -> context.getString(R.string.waiting_wifi)
         Stage.FAILED -> context.getString(R.string.failed)
     }

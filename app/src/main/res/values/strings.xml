@@ -240,4 +240,6 @@
   <string name="sand_open_release">Открыть GitHub Releases</string>
   <string name="sand_licenses">ЛИЦЕНЗИИ</string>
   <string name="sand_view_documents">Просмотреть документы</string>
+  <string name="uncertain_document">Создание файла было прервано. Проверьте выбранную папку перед повторным сохранением.</string>
+  <string name="waiting_storage">Недостаточно места. Освободите память и возобновите загрузку.</string>
 </resources>

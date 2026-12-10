@@ -26,6 +26,7 @@ class TransferService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var runner: Job? = null
+    private var retryWake: Job? = null
     private var current: Job? = null
     private var currentId: String? = null
     private var currentAttempt = 0
@@ -54,11 +55,12 @@ class TransferService : Service() {
         }
 
     companion object {
-        fun start(context: Context, cancel: String? = null, pause: String? = null) {
+        fun start(context: Context, cancel: JobRow? = null, pause: JobRow? = null) {
             val intent =
                 Intent(context, TransferService::class.java)
-                    .putExtra("cancel", cancel)
-                    .putExtra("pause", pause)
+                    .putExtra("cancel", cancel?.id)
+                    .putExtra("pause", pause?.id)
+                    .putExtra("attempt", (cancel ?: pause)?.attempt ?: -1)
             ContextCompat.startForegroundService(context, intent)
         }
     }
@@ -75,7 +77,7 @@ class TransferService : Service() {
             )
     }
 
-    private fun notification(text: String, id: String? = null): Notification {
+    private fun notification(text: String, job: JobRow? = null): Notification {
         val open =
             PendingIntent.getActivity(
                 this,
@@ -91,14 +93,17 @@ class TransferService : Service() {
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-        if (id != null)
+        if (job != null)
             n.addAction(
                 0,
                 getString(R.string.cancel_transfer),
                 PendingIntent.getService(
                     this,
-                    id.hashCode(),
-                    Intent(this, TransferService::class.java).putExtra("cancel", id),
+                    0,
+                    Intent(this, TransferService::class.java)
+                        .setData(android.net.Uri.Builder().scheme("frame").authority("cancel")
+                            .appendPath(job.id).appendPath(job.attempt.toString()).build())
+                        .putExtra("cancel", job.id).putExtra("attempt", job.attempt),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )
@@ -109,14 +114,16 @@ class TransferService : Service() {
         startForeground(41, notification(getString(R.string.transfer_queue)))
         generation = startId
         scope.launch {
+            val attempt = intent?.getIntExtra("attempt", -1) ?: -1
             intent?.getStringExtra("cancel")?.let { id ->
-                if (dao.cancel(id) > 0) {
-                    if (id == currentId) current?.cancel()
-                    else withContext(Dispatchers.IO) { app.media.staging(id).deleteRecursively() }
+                if (dao.cancel(id, attempt) > 0) {
+                    if (id == currentId && attempt == currentAttempt) current?.cancel()
+                    else runCatching { app.media.cleanCancelled(id) }
+                        .onFailure { if (it is CancellationException) throw it }
                 }
             }
             intent?.getStringExtra("pause")?.let { id ->
-                if (dao.pause(id) > 0 && id == currentId) current?.cancel()
+                if (dao.pause(id, attempt) > 0 && id == currentId) current?.cancel()
             }
             drain()
         }
@@ -125,6 +132,7 @@ class TransferService : Service() {
 
     private fun drain() {
         if (runner?.isActive == true) return
+        retryWake?.cancel()
         runner =
             scope.launch {
                 if (!initialized) {
@@ -141,12 +149,20 @@ class TransferService : Service() {
                     val lastStart = generation
                     val row = dao.next()
                     if (row == null) {
+                        val retryAt = dao.earliestQueued()
                         if (lastStart != generation) continue
-                        if (
-                            dao.jobs().first().none {
-                                it.stage in setOf(Stage.WAITING_WIFI, Stage.WAITING_NETWORK)
+                        if (retryAt != null) {
+                            val wait = retryAt - System.currentTimeMillis()
+                            if (wait <= 0) continue
+                            retryWake = scope.launch {
+                                delay(wait)
+                                drain()
                             }
-                        )
+                            break
+                        }
+                        val jobs = dao.jobs().first()
+                        if (lastStart != generation || jobs.any { it.stage == Stage.QUEUED }) continue
+                        if (jobs.none { it.stage in setOf(Stage.WAITING_WIFI, Stage.WAITING_NETWORK) })
                             stopSelfResult(lastStart)
                         else
                             getSystemService(NotificationManager::class.java)
@@ -195,7 +211,7 @@ class TransferService : Service() {
                 return
             }
             getSystemService(NotificationManager::class.java)
-                .notify(41, notification(row.title, id))
+                .notify(41, notification(row.title, row))
             val inputs =
                 if (local) {
                     listOf(
@@ -248,11 +264,8 @@ class TransferService : Service() {
                                 if (supports) marker.writeText(requireNotNull(etag))
                                 else marker.delete()
                                 dao.canResume(id, attempt, supports)
-                                require(
-                                    bytes == null || Rules.roomFor(directory.usableSpace, bytes, 2)
-                                ) {
-                                    getString(R.string.no_space)
-                                }
+                                if (bytes != null && !Rules.roomFor(directory.usableSpace, bytes, 2))
+                                    throw StorageFull()
                                 body.byteStream().use { input ->
                                     app.media.stream(input, temp, bytes, append = offset > 0) {
                                         count ->
@@ -289,20 +302,22 @@ class TransferService : Service() {
             app.engine.convert(inputs, output, mp3, row.silentVideo)
             transition(Stage.VERIFYING)
             app.engine.verify(output, mp3, row.quality, row.expectedDurationMs, row.silentVideo)
-            transition(Stage.PUBLISHING)
-            withContext(NonCancellable) {
-                app.media.publish(id, row.title, output, destination = row.destination)
-            }
+            app.media.publish(id, row.title, output, destination = row.destination, attempt = attempt)
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException)
                 dao.stage(id, attempt, Stage.FAILED, getString(R.string.timeout))
             else throw e
         } catch (e: IOException) {
+            if (e is StorageFull || generateSequence<Throwable>(e) { it.cause }
+                    .filterIsInstance<android.system.ErrnoException>()
+                    .any { it.errno == android.system.OsConstants.ENOSPC }) {
+                dao.stage(id, attempt, Stage.WAITING_STORAGE, getString(R.string.waiting_storage))
+                return
+            }
             if (!local && !online() && dao.stage(id, attempt, Stage.WAITING_NETWORK) == 1) return
             if (!local && row.retries < 3) {
-                dao.stage(id, attempt, Stage.FAILED, getString(R.string.disconnected))
-                delay(listOf(2000L, 5000L, 15000L)[row.retries] + Random.nextLong(300))
-                dao.transientRetry(id, attempt)
+                val backoff = listOf(2000L, 5000L, 15000L)[row.retries] + Random.nextLong(300)
+                dao.scheduleRetry(id, attempt, getString(R.string.disconnected), System.currentTimeMillis() + backoff)
             } else dao.stage(id, attempt, Stage.FAILED, getString(R.string.io_failed))
         } catch (e: Exception) {
             val message =
@@ -319,10 +334,14 @@ class TransferService : Service() {
             val interrupted = !currentCoroutineContext().isActive
             withContext(NonCancellable + Dispatchers.IO) {
                 val state = dao.job(id)?.stage
-                if (
+                if (state == Stage.CANCELLED) {
+                    // Keep a failed cleanup journal for recovery if a provider went offline.
+                    runCatching { app.media.cleanCancelled(id) }
+                } else if (
                     state !in
                         listOf(
                             Stage.PAUSED,
+                            Stage.WAITING_STORAGE,
                             Stage.WAITING_WIFI,
                             Stage.WAITING_NETWORK,
                             Stage.INTERRUPTED,

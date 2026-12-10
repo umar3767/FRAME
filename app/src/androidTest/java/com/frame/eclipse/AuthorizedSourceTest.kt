@@ -79,7 +79,7 @@ class AuthorizedSourceTest {
             }
         } finally {
             for (job in jobs) {
-                dao.cancel(job.id)
+                dao.job(job.id)?.let { dao.cancel(it.id, it.attempt) }
                 dao.find(job.id)?.let { app.media.delete(it) }
             }
             scenario.close()

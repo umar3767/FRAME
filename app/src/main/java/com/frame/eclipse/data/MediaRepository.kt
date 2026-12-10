@@ -9,12 +9,15 @@ import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.frame.eclipse.R
 import com.frame.eclipse.domain.Rules
+import java.security.MessageDigest
 import java.io.File
 import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+internal class StorageFull : java.io.IOException()
 
 class MediaRepository(private val context: Context, private val db: FrameDb) {
     private val root
@@ -49,9 +52,8 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         append: Boolean = false,
         report: suspend (Long) -> Unit = {},
     ) {
-        require(expected == null || Rules.roomFor(file.parentFile!!.usableSpace, expected, 1)) {
-            context.getString(R.string.no_space)
-        }
+        if (expected != null && !Rules.roomFor(file.parentFile!!.usableSpace, expected, 1))
+            throw StorageFull()
         java.io.FileOutputStream(file, append).buffered().use { dest ->
             val block = ByteArray(64 * 1024)
             var total = 0L
@@ -61,9 +63,8 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
                 val size = input.read(block)
                 if (size < 0) break
                 if (total >= nextCheck) {
-                    check(Rules.roomFor(file.parentFile!!.usableSpace, block.size.toLong(), 1)) {
-                        context.getString(R.string.no_space)
-                    }
+                    if (!Rules.roomFor(file.parentFile!!.usableSpace, block.size.toLong(), 1))
+                        throw StorageFull()
                     nextCheck = total + 1024 * 1024
                 }
                 dest.write(block, 0, size)
@@ -113,6 +114,7 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         temp: File,
         source: String? = null,
         destination: String? = null,
+        attempt: Int? = null,
     ): Media =
         withContext(Dispatchers.IO) {
             publicationLock.withLock {
@@ -176,7 +178,11 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
                 dao.pending(id)?.let {
                     return@withContext finish(it)
                 }
-                dao.prepare(entry)
+                db.withTransaction {
+                    if (attempt != null && dao.stage(id, attempt, Stage.PUBLISHING) != 1)
+                        throw CancellationException()
+                    dao.prepare(entry)
+                }
                 finish(entry)
             }
         }
@@ -194,17 +200,35 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         val id = entry.jobId
         val owner = dao.job(id)
         if (owner != null && dao.reclaimPublication(id) == 0) {
-            db.withTransaction {
-                if (dao.job(id)?.stage == Stage.CANCELLED && dao.find(id) == null) {
-                    val unpublished = file(entry.media)
-                    check(!unpublished.exists() || unpublished.delete())
-                    staging(id).deleteRecursively()
-                    dao.indexed(id)
-                }
-            }
+            if (dao.job(id)?.stage == Stage.CANCELLED) discard(entry)
             return
         }
         finish(entry)
+    }
+
+    // Called after cancellation, serialized with both active publication and recovery.
+    suspend fun cleanCancelled(id: String) = withContext(Dispatchers.IO) {
+        publicationLock.withLock {
+            if (dao.job(id)?.stage != Stage.CANCELLED) return@withLock
+            val entry = dao.pending(id)
+            if (entry != null) discard(entry) else staging(id).deleteRecursively()
+        }
+    }
+
+    private suspend fun discard(entry: Publication) {
+        check(dao.find(entry.jobId) == null)
+        entry.document?.let {
+            val document = Uri.parse(it)
+            try {
+                check(DocumentsContract.deleteDocument(context.contentResolver, document))
+            } catch (_: java.io.FileNotFoundException) {
+                // A previous cleanup already removed this journal-owned document.
+            }
+        }
+        val unpublished = file(entry.media)
+        check(!unpublished.exists() || unpublished.delete())
+        check(staging(entry.jobId).deleteRecursively())
+        dao.indexed(entry.jobId)
     }
 
     suspend fun recover() =
@@ -248,32 +272,74 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
                 Rules.title(item.title).substringBeforeLast('.', Rules.title(item.title)) +
                     "." +
                     item.fileName.substringAfterLast('.')
-            val document =
-                entry.document?.let(Uri::parse)
-                    ?: requireNotNull(
-                        DocumentsContract.createDocument(
-                            context.contentResolver,
-                            parent,
-                            item.mime,
-                            name,
-                        )
-                    ) {
-                        context.getString(R.string.folder_inaccessible)
-                    }
-            saved = entry.copy(document = document.toString())
-            dao.update(saved)
+            val document = entry.document?.let(Uri::parse) ?: withContext(NonCancellable) {
+                check(!entry.creatingDocument) { context.getString(R.string.uncertain_document) }
+                dao.update(entry.copy(creatingDocument = true))
+                val uri = requireNotNull(
+                    DocumentsContract.createDocument(context.contentResolver, parent, item.mime, name)
+                ) { context.getString(R.string.folder_inaccessible) }
+                saved = entry.copy(document = uri.toString())
+                dao.update(saved)
+                uri
+            }
             val output = requireNotNull(context.contentResolver.openOutputStream(document, "wt"))
-            output.use { out -> target.inputStream().use { check(it.copyTo(out) == item.bytes) } }
-            saved = saved.copy(copied = true)
-            dao.update(saved)
+            output.use { out ->
+                target.inputStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        copied += n
+                    }
+                    check(copied == item.bytes) { context.getString(R.string.size_failed) }
+                }
+            }
+        }
+        saved.document?.let { document ->
+            val input = requireNotNull(context.contentResolver.openInputStream(Uri.parse(document)))
+            val actual = input.use { digest(it, item.bytes) }
+            val expected = target.inputStream().use { digest(it, item.bytes) }
+            check(actual.contentEquals(expected)) { context.getString(R.string.size_failed) }
+            if (!saved.copied) {
+                saved = saved.copy(copied = true)
+                dao.update(saved)
+            }
         }
         val published = item.copy(exportedUri = saved.document)
-        db.withTransaction {
-            if (dao.find(item.id) == null) dao.add(published)
-            dao.complete(item.id)
-            dao.indexed(item.id)
+        withContext(NonCancellable) {
+            db.withTransaction {
+                val owner = dao.job(item.id)
+                if (owner != null && !owner.commitDecided) {
+                    if (dao.decidePublication(item.id, owner.attempt) != 1)
+                        throw CancellationException()
+                }
+            }
+            db.withTransaction {
+                if (dao.job(item.id) != null) check(dao.complete(item.id) == 1)
+                if (dao.find(item.id) == null) dao.add(published)
+                dao.indexed(item.id)
+            }
         }
         return published
+    }
+
+    private suspend fun digest(input: InputStream, size: Long): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val block = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(block)
+            if (n < 0) break
+            total += n
+            check(total <= size) { context.getString(R.string.size_failed) }
+            digest.update(block, 0, n)
+        }
+        check(total == size) { context.getString(R.string.size_failed) }
+        return digest.digest()
     }
 
     suspend fun delete(item: Media) =

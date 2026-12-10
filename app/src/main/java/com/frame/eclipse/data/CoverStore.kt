@@ -9,12 +9,23 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class CoverStore(context: Context) {
     private val directory = File(context.cacheDir, "art")
     private val lock = Any()
+    private var generation = 0L
+    private val cacheName = Regex("(?:source-)?[a-zA-Z0-9_-]{1,128}\\.jpg|cover-[0-9]+\\.part")
+
+    private fun entries(): List<File> {
+        if (!Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return emptyList()
+        return directory.listFiles().orEmpty().filter {
+            cacheName.matches(it.name) && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
+        }
+    }
     private val memory =
         object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
             override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
@@ -22,12 +33,13 @@ class CoverStore(context: Context) {
 
     fun cached(id: String): Bitmap? = memory.get(id)
 
-    fun diskBytes(): Long = directory.listFiles()?.sumOf(File::length) ?: 0
+    fun diskBytes(): Long = entries().sumOf(File::length)
 
     fun clear() =
         synchronized(lock) {
             memory.evictAll()
-            directory.deleteRecursively()
+            generation++
+            for (entry in entries()) check(entry.delete() || !entry.exists())
             Unit
         }
 
@@ -87,11 +99,19 @@ class CoverStore(context: Context) {
             memory.get(key)?.let {
                 return@withContext it
             }
+            require(cacheName.matches("$key.jpg"))
+            val started = synchronized(lock) { generation }
             val image = File(directory, key + ".jpg")
-            val saved = if (image.isFile) BitmapFactory.decodeFile(image.path) else null
+            val saved = if (Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS) &&
+                Files.isRegularFile(image.toPath(), NOFOLLOW_LINKS)) {
+                BitmapFactory.decodeFile(image.path)
+            } else null
             if (saved != null) {
-                image.setLastModified(System.currentTimeMillis())
-                memory.put(key, saved)
+                synchronized(lock) {
+                    if (started != generation) return@withContext null
+                    image.setLastModified(System.currentTimeMillis())
+                    memory.put(key, saved)
+                }
                 return@withContext saved
             }
             val cover =
@@ -101,8 +121,9 @@ class CoverStore(context: Context) {
                     null
                 } ?: return@withContext null
             synchronized(lock) {
+                if (started != generation) return@withContext null
                 memory.put(key, cover)
-                if (directory.isDirectory || directory.mkdirs()) {
+                if (Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS) || directory.mkdir()) {
                     runCatching {
                         val temp = File.createTempFile("cover-", ".part", directory)
                         try {
@@ -115,7 +136,7 @@ class CoverStore(context: Context) {
                         }
                         var size = diskBytes()
                         for (entry in
-                            directory.listFiles().orEmpty().sortedBy(File::lastModified)) {
+                            entries().sortedBy(File::lastModified)) {
                             if (size <= 24 * 1024 * 1024) break
                             val bytes = entry.length()
                             if (entry.delete()) size -= bytes
