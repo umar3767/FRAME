@@ -54,9 +54,38 @@ class DeviceFlowTest {
         Configurator.getInstance().waitForIdleTimeout = previousIdle
     }
 
-    private fun find(selector: BySelector): UiObject2 {
-        val target = device.wait(Until.findObject(selector), 12000)
-        if (target != null) return target
+    private fun find(selector: BySelector, exactPlayerDescription: String? = null): UiObject2 {
+        if (exactPlayerDescription == null) {
+            device.wait(Until.findObject(selector), 12000)?.let { return it }
+        } else {
+            // The rotation test logged the exact Play description in a fresh
+            // accessibility enumeration after Until.findObject had timed out.
+            // Poll the real, visible, enabled node from the current app window;
+            // never substitute a coordinate tap or accept a different label.
+            val deadline = android.os.SystemClock.elapsedRealtime() + 12000
+            val allDescriptions =
+                By.pkg(app.packageName).desc(java.util.regex.Pattern.compile(".+"))
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                try {
+                    val direct = device.findObject(selector)
+                    if (direct != null && direct.contentDescription == exactPlayerDescription &&
+                        direct.isEnabled && !direct.visibleBounds.isEmpty
+                    ) return direct
+                    val matches = device.findObjects(allDescriptions).filter {
+                        it.contentDescription == exactPlayerDescription &&
+                            it.isEnabled && !it.visibleBounds.isEmpty
+                    }
+                    if (matches.size == 1) {
+                        android.util.Log.i("FrameLifecycle", "Resolved exact player control from fresh accessibility enumeration: $exactPlayerDescription")
+                        return matches.single()
+                    }
+                } catch (_: StaleObjectException) {
+                    // An accessibility node may become obsolete during a Compose update.
+                    // Re-query without restarting the original bounded deadline.
+                }
+                android.os.SystemClock.sleep(100)
+            }
+        }
         // Evidence is restricted to this instrumented test environment and fixture media.
         val descriptions = runCatching {
             device.findObjects(By.desc(java.util.regex.Pattern.compile(".+")))
@@ -80,6 +109,9 @@ class DeviceFlowTest {
     }
 
     private fun press(label: String) = find(By.desc(label)).click()
+
+    private fun playerControl(description: String): UiObject2 =
+        find(By.pkg(app.packageName).desc(description), description)
 
     private fun scrollToAction(description: String) {
         val selector = By.desc(description)
@@ -331,9 +363,9 @@ class DeviceFlowTest {
             withTimeout(5000) {
                 while (!power.isInteractive || keyguard.isKeyguardLocked) delay(25)
             }
-            find(By.desc("Воспроизвести"))
+            playerControl("Воспроизвести")
             assertEquals(afterLock, checkPaused("after unlock"))
-            press("Воспроизвести")
+            playerControl("Воспроизвести").click()
             waitForPlayback()
             withTimeout(10000) {
                 while (
@@ -350,10 +382,10 @@ class DeviceFlowTest {
             }
             val manager = app.getSystemService(android.app.ActivityManager::class.java)
             manager.appTasks.first { it.taskInfo.id == task }.moveToFront()
-            find(By.desc("Воспроизвести"))
+            playerControl("Воспроизвести")
             assertEquals(stopped, checkPaused("after returning to app"))
             // An activity can lose resumed state without receiving a screen-off broadcast.
-            press("Воспроизвести")
+            playerControl("Воспроизвести").click()
             waitForPlayback()
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
             val afterPause = checkPaused("activity onPause")
@@ -377,22 +409,27 @@ class DeviceFlowTest {
         try {
             press("Медиатека")
             label(video.title).click()
-            press("Пауза")
-            find(By.desc("Воспроизвести"))
+            playerControl("Пауза").click()
+            fun assertVideoPaused() {
+                scenario.onActivity { activity ->
+                    val root = activity.window.decorView as ViewGroup
+                    val player = requireNotNull(root.descendants.filterIsInstance<PlayerView>().first().player)
+                    assertFalse("Video playback intent remains active", player.playWhenReady)
+                    assertFalse("Video is still playing", player.isPlaying)
+                }
+            }
+            playerControl("Воспроизвести")
+            assertVideoPaused()
             device.setOrientationLeft()
             withTimeout(10000) { while (device.displayWidth <= device.displayHeight) delay(100) }
             label(video.title)
-            find(By.desc("Воспроизвести"))
-            scenario.onActivity { activity ->
-                val root = activity.window.decorView as ViewGroup
-                val player = requireNotNull(root.descendants.filterIsInstance<PlayerView>().first().player)
-                assertFalse("Paused video resumed after rotation", player.playWhenReady)
-            }
+            playerControl("Воспроизвести")
+            assertVideoPaused()
             capture("video-landscape")
             device.setOrientationNatural()
             withTimeout(10000) { while (device.displayWidth >= device.displayHeight) delay(100) }
             label(video.title)
-            find(By.desc("Воспроизвести"))
+            assertVideoPaused()
             capture("video-portrait")
         } finally {
             device.setOrientationNatural()
