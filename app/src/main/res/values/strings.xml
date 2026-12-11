@@ -253,4 +253,6 @@
   <string name="delete_stops_playback">" Воспроизведение выбранного файла остановится."</string>
   <string name="transfer_start_denied">Android отложил запуск. Откройте FRAME и нажмите «Повторить».</string>
   <string name="extractor_route_unavailable">Анализ этого источника доступен в основной сети устройства.</string>
+  <string name="recover_local">Сохранить в медиатеке FRAME</string>
+  <string name="recover_local_detail">Файл «%1$s» будет сохранён в памяти FRAME. В выбранной ранее папке могла остаться неполная копия.</string>
 </resources>

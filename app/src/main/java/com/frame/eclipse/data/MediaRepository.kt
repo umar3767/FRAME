@@ -227,6 +227,26 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
             }
         }
 
+    suspend fun keepInLibrary(id: String, attempt: Int): Boolean = withContext(Dispatchers.IO) {
+        publicationLock.withLock {
+            val entry = db.withTransaction {
+                if (dao.chooseManagedDestination(id, attempt) != 1) return@withTransaction null
+                val managed = requireNotNull(dao.pending(id)).copy(
+                    tree = null, document = null, copied = false, creatingDocument = false)
+                dao.update(managed)
+                managed
+            } ?: return@withLock false
+            try {
+                finish(entry)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                dao.stage(id, attempt, Stage.FAILED, context.getString(R.string.save_failed))
+                throw e
+            }
+            true
+        }
+    }
+
     suspend fun resumePublication(id: String): Boolean =
         withContext(Dispatchers.IO) {
             publicationLock.withLock {

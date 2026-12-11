@@ -108,6 +108,8 @@ class MainActivity : ComponentActivity() {
         val queue = remember { dao.jobs() }
         val items by catalog.collectAsStateWithLifecycle(emptyList())
         val jobs by queue.collectAsStateWithLifecycle(emptyList())
+        val recovery by remember { dao.relocatable() }.collectAsStateWithLifecycle(emptyList())
+        var relocate by remember { mutableStateOf<JobRow?>(null) }
         val prefs by
             app.prefs.values.collectAsStateWithLifecycle(
                 androidx.datastore.preferences.core.emptyPreferences()
@@ -486,6 +488,8 @@ class MainActivity : ComponentActivity() {
                                                     Downloads(
                                                         jobs,
                                                         items,
+                                                        recovery,
+                                                        { relocate = it },
                                                         { id ->
                                                             items
                                                                 .find { it.id == id }
@@ -626,6 +630,21 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
+                relocate?.let { job ->
+                    AlertDialog(
+                        onDismissRequest = { relocate = null },
+                        title = { Text(getString(R.string.recover_local)) },
+                        text = { Text(getString(R.string.recover_local_detail, job.title)) },
+                        confirmButton = { TextButton(onClick = {
+                            relocate = null
+                            work {
+                                if (app.media.keepInLibrary(job.id, job.attempt))
+                                    notify(getString(R.string.completed_media, job.title))
+                            }
+                        }) { Text(getString(R.string.save)) } },
+                        dismissButton = { TextButton(onClick = { relocate = null }) { Text(getString(R.string.cancel)) } },
+                    )
                 }
                 sourceJob?.let { job ->
                     var input by remember(job.id) { mutableStateOf("") }

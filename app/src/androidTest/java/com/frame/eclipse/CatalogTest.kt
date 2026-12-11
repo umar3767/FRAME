@@ -454,6 +454,39 @@ class CatalogTest {
     }
 
     @Test
+    fun choosingManagedStorageRecoversVerifiedMediaFromAnUnavailableTree() = runBlocking {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val ctx = test.targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val repo = MediaRepository(ctx, db)
+        val id = UUID.randomUUID().toString()
+        val bytes = test.context.assets.open("tone.mp3").use { it.readBytes() }
+        val item = Media(id, "Сохранение", "$id.mp3", "audio/mpeg", 2000, bytes.size.toLong(), 0, 1)
+        val tree = "content://offline.example/tree/test"
+        val job = JobRow(id, "media:input", item.title, "MP3", null, tree, 1, stage = Stage.FAILED, attempt = 2)
+        try {
+            val dao = db.catalog()
+            dao.enqueue(listOf(job))
+            repo.file(item).writeBytes(bytes)
+            dao.prepare(Publication(id, item, "result.mp3", tree, creatingDocument = true))
+            assertEquals(listOf(id), dao.relocatable().first())
+            assertFalse(repo.keepInLibrary(id, 1))
+            assertNull(dao.find(id))
+            assertTrue(repo.keepInLibrary(id, 2))
+            assertEquals(Stage.COMPLETE, dao.job(id)?.stage)
+            assertArrayEquals(bytes, repo.file(requireNotNull(dao.find(id))).readBytes())
+            assertNull(dao.pending(id))
+            assertNull(dao.job(id)?.destination)
+            assertFalse(repo.keepInLibrary(id, 2))
+        } finally {
+            repo.file(item).delete()
+            repo.staging(id).deleteRecursively()
+            db.close()
+        }
+        Unit
+    }
+
+    @Test
     fun commitDecisionWinsOnlyAfterVerificationAndSurvivesInterrupt() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()

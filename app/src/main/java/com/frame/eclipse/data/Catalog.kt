@@ -97,6 +97,19 @@ interface Catalog {
     @Query("SELECT * FROM publications WHERE jobId=:id")
     suspend fun pending(id: String): Publication?
 
+    @Query("""
+        SELECT j.id FROM jobs j JOIN publications p ON p.jobId=j.id
+        WHERE p.tree IS NOT NULL AND j.commitDecided=0 AND j.stage IN ('FAILED','INTERRUPTED','WAITING_STORAGE')
+    """)
+    fun relocatable(): Flow<List<String>>
+
+    @Query("""
+        UPDATE jobs SET destination=NULL,stage='PUBLISHING',problem=NULL
+        WHERE id=:id AND attempt=:attempt AND commitDecided=0 AND stage IN ('FAILED','INTERRUPTED','WAITING_STORAGE')
+          AND EXISTS (SELECT 1 FROM publications WHERE jobId=:id AND tree IS NOT NULL)
+    """)
+    suspend fun chooseManagedDestination(id: String, attempt: Int): Int
+
     @Query("DELETE FROM publications WHERE jobId=:id") suspend fun indexed(id: String)
 
     @Query("""

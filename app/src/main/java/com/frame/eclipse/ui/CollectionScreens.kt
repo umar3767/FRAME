@@ -441,6 +441,8 @@ fun Library(
 fun Downloads(
     jobs: List<JobRow>,
     media: List<Media>,
+    recoverable: List<String>,
+    recover: (JobRow) -> Unit,
     open: (String) -> Unit,
     cancel: (JobRow) -> Unit,
     pause: (JobRow) -> Unit,
@@ -577,6 +579,9 @@ fun Downloads(
                                     cancel(job)
                                 }
                         }
+                    }
+                    if (job.id in recoverable) {
+                        TextButton(onClick = { recover(job) }) { Text(context.getString(R.string.recover_local)) }
                     }
                     if (job.stage == Stage.DOWNLOADING) {
                         val total = job.total
