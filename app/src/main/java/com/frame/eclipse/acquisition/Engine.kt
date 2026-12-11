@@ -14,6 +14,10 @@ import org.json.JSONObject
 
 class Engine(private val context: Context) {
     val http = HttpMedia(context)
+    private data class SourceDetails(val items: List<Source>, val formats: List<StreamFormat> = emptyList())
+    private val metadataCache = ResolutionCache<SourceDetails>(
+        CoroutineScope(SupervisorJob() + Dispatchers.IO), android.os.SystemClock::elapsedRealtime)
+
     private val root
         get() = File(context.noBackupFilesDir, "youtubedl-android")
 
@@ -163,9 +167,29 @@ class Engine(private val context: Context) {
             )
             .joinToString("\n")
 
-    private suspend fun metadata(input: String): JSONObject {
+    private suspend fun metadata(input: String): SourceDetails {
         val url = Rules.sourceUrl(input)
-        require(Rules.url(url).host.lowercase() in Rules.youtubeHosts)
+        val uri = Rules.url(url)
+        val adapter = when {
+            uri.host.lowercase() !in Rules.youtubeHosts -> "direct"
+            uri.path == "/playlist" -> "playlist"
+            else -> "video"
+        }
+        val key = "$adapter-v1/${com.frame.eclipse.BuildConfig.DOWNLOADER_SHA256}/$url"
+        return metadataCache.get(key) {
+            when (adapter) {
+                "direct" -> {
+                    // Coalesce concurrent probes. A new consumer must revalidate arbitrary HTTP origins.
+                    val source = http.cancellable { it.inspect(url) }
+                    Resolution(SourceDetails(listOf(source)), 0, 0)
+                }
+                "playlist" -> extractPlaylist(url)
+                else -> extractVideo(url)
+            }
+        }
+    }
+
+    private suspend fun extractVideo(url: String): Resolution<SourceDetails> {
         val args =
             listOf(
                 script(),
@@ -184,57 +208,35 @@ class Engine(private val context: Context) {
                 "--",
                 url,
             )
-        return JSONObject(run("libpython.so", args, 4 * 1024 * 1024, 55000))
+        val raw = run("libpython.so", args, 4 * 1024 * 1024, 55000)
+        val data = JSONObject(raw)
+        val rows = formats(data)
+        val source = parse(url, data, rows)
+        val urls = rows.asSequence().map { it.url } + listOfNotNull(source.thumbnail).asSequence()
+        return Resolution(SourceDetails(listOf(source), rows), raw.toByteArray(Charsets.UTF_8).size,
+            metadataLifetime(urls, System.currentTimeMillis()))
     }
 
-    suspend fun inspect(input: String): List<Source> =
-        withContext(Dispatchers.IO) {
-            val url = Rules.sourceUrl(input)
-            val uri = Rules.url(url)
-            if (uri.host.lowercase() !in Rules.youtubeHosts)
-                return@withContext listOf(http.cancellable { it.inspect(url) })
-            if (uri.path == "/playlist") {
-                val data =
-                    JSONObject(
-                        run(
-                            "libpython.so",
-                            listOf(
-                                script(),
-                                "--ignore-config",
-                                "--no-plugin-dirs",
-                                "--no-remote-components",
-                                "--no-cache-dir",
-                                "--no-js-runtimes",
-                                "--flat-playlist",
-                                "--playlist-end",
-                                "101",
-                                "--dump-single-json",
-                                "--",
-                                url,
-                            ),
-                            2 * 1024 * 1024,
-                            55000,
-                        )
-                    )
-                val entries = data.getJSONArray("entries")
-                require(entries.length() in 1..100) { context.getString(R.string.playlist_limit) }
-                return@withContext (0 until entries.length())
-                    .map {
-                        val row = entries.getJSONObject(it)
-                        val id = row.getString("id")
-                        require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
-                        Source(
-                            "https://www.youtube.com/watch?v=$id",
-                            row.optString("title", id),
-                            null,
-                            emptyList(),
-                            false,
-                        )
-                    }
-                    .distinctBy { it.url }
-            }
-            listOf(parse(url, metadata(url)))
-        }
+    suspend fun inspect(input: String): List<Source> = metadata(input).items
+
+    private suspend fun extractPlaylist(url: String): Resolution<SourceDetails> {
+        val args = listOf(
+            script(), "--ignore-config", "--no-plugin-dirs", "--no-remote-components",
+            "--no-cache-dir", "--no-js-runtimes", "--flat-playlist", "--playlist-end", "101",
+            "--dump-single-json", "--", url,
+        )
+        val raw = run("libpython.so", args, 2 * 1024 * 1024, 55000)
+        val entries = JSONObject(raw).getJSONArray("entries")
+        require(entries.length() in 1..100) { context.getString(R.string.playlist_limit) }
+        val items = (0 until entries.length()).map {
+            val row = entries.getJSONObject(it)
+            val id = row.getString("id")
+            require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
+            Source("https://www.youtube.com/watch?v=$id", Rules.title(row.optString("title", id)),
+                null, emptyList(), false)
+        }.distinctBy { it.url }
+        return Resolution(SourceDetails(items), raw.toByteArray(Charsets.UTF_8).size, 600_000)
+    }
 
     private fun formats(data: JSONObject): List<StreamFormat> {
         val rows = data.getJSONArray("formats")
@@ -260,8 +262,7 @@ class Engine(private val context: Context) {
         }
     }
 
-    private fun parse(url: String, data: JSONObject): Source {
-        val rows = formats(data)
+    private fun parse(url: String, data: JSONObject, rows: List<StreamFormat>): Source {
         return Source(
             url,
             Rules.title(data.getString("title")),
@@ -277,7 +278,7 @@ class Engine(private val context: Context) {
 
     suspend fun streams(url: String, height: Int?, silentVideo: Boolean = false): List<String> {
         if (Rules.url(url).host.lowercase() !in Rules.youtubeHosts) return listOf(url)
-        val rows = formats(metadata(url))
+        val rows = metadata(url).formats
         val audio = StreamFormat.audio(rows, preferAac = height != null)
         if (height == null)
             return listOf(requireNotNull(audio) { context.getString(R.string.no_audio_track) }.url)
