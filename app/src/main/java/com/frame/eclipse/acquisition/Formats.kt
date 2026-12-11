@@ -1,6 +1,14 @@
 package com.frame.eclipse.acquisition
 
 import com.frame.eclipse.domain.Rules
+import com.frame.eclipse.data.TrackSelection
+
+internal fun TrackSelection.resolve(rows: List<StreamFormat>): List<StreamFormat>? {
+    val keys = listOfNotNull(videoKey, audioKey)
+    if (keys.isEmpty()) return null
+    return keys.map { key -> rows.singleOrNull { it.key == key } ?: return null }
+}
+
 
 internal data class StreamFormat(
     val id: String,
@@ -11,7 +19,15 @@ internal data class StreamFormat(
     val audioCodec: String,
     val bitrate: Double,
     val bytes: Long?,
+    val width: Int? = null,
+    val nominalHeight: Int? = null,
+    val rotation: Int? = null,
 ) {
+    // Length-prefix extractor identifiers, which need not be safe as URL or filename components.
+    val key get() = listOf(id, extension, videoCodec, audioCodec, width, height, rotation)
+        .joinToString("") { it.toString().let { value -> "${value.length}:$value" } }
+
+    val tier get() = nominalHeight ?: height
     val hasAudio
         get() = audioCodec.isNotBlank() && audioCodec != "none"
 
@@ -37,9 +53,10 @@ internal data class StreamFormat(
             val audio = audio(formats, preferAac = true)
             return formats
                 .filter {
-                    it.extension == "mp4" && it.videoCodec != "none" && it.height in 144..2160
+                    it.extension == "mp4" && it.videoCodec != "none" &&
+                        (it.tier in 144..2160 || (it.width != null && it.width in 144..2160 && it.height > 2160))
                 }
-                .groupBy { it.height }
+                .groupBy { it.tier }
                 .map { (height, candidates) ->
                     val selected =
                         candidates.maxWith(
@@ -53,7 +70,12 @@ internal data class StreamFormat(
                     val bytes =
                         if (selected.hasAudio || audio == null) selected.bytes
                         else Rules.totalBytes(listOf(selected.bytes, audio.bytes))
-                    Choice(height, selected.id, bytes)
+                    val selection = TrackSelection(selected.key, audio?.key?.takeUnless { selected.hasAudio },
+                        selected.width, selected.height, selected.rotation)
+                    val dimensions = selected.width?.takeIf { selected.nominalHeight == null &&
+                        (it < selected.height || selected.rotation in listOf(90, 270)) }
+                    val label = if (dimensions == null) "${height}p" else "${dimensions}×${selected.height}"
+                    Choice(height, selected.id, bytes, selection, label)
                 }
                 .sortedByDescending { it.height }
         }

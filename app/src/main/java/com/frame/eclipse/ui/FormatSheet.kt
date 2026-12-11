@@ -231,10 +231,12 @@ fun FormatSheet(
                                             .padding(vertical = 8.dp, horizontal = 2.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.Center) {
-                                            Text("${h}p", fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                            val labels = chosen.map { item -> item.choices.single { it.height == h }.label }.distinct()
+                                            val label = labels.joinToString(" / ")
+                                            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                                 color = Frame.colors.text)
                                             val tag = when (h) { 2160 -> "4K"; 1080 -> "Full HD"; 720 -> "HD"; 480 -> "SD"; else -> "" }
-                                            if (tag.isNotEmpty()) Text(tag, fontSize = 12.sp,
+                                            if (tag.isNotEmpty() && labels.singleOrNull() == "${h}p") Text(tag, fontSize = 12.sp,
                                                 color = Frame.colors.muted)
                                         }
                                     }

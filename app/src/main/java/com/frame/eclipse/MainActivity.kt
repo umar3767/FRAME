@@ -625,6 +625,8 @@ class MainActivity : ComponentActivity() {
                                         ordinal = ordinal,
                                         expectedDurationMs = s.duration,
                                         silentVideo = height != null && !s.audio,
+                                        selection = if (height == null) s.audioSelection
+                                            else s.choices.single { it.height == height }.selection,
                                     )
                                 }
                             )

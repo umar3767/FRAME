@@ -1,6 +1,7 @@
 package com.frame.eclipse
 
 import com.frame.eclipse.acquisition.StreamFormat
+import com.frame.eclipse.acquisition.resolve
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -9,6 +10,21 @@ class FormatsTest {
         StreamFormat("avc", "https://example.org/v", "mp4", 720, "avc1", "none", 1200.0, 500L)
     private val audio =
         StreamFormat("aac", "https://example.org/a", "m4a", 0, "none", "mp4a", 128.0, 100L)
+
+    @Test fun confirmedTracksSurviveRankingChangesAndRejectReplacedCodecs() {
+        val portrait = video.copy(width = 1080, height = 1920, nominalHeight = 1080)
+        val first = StreamFormat.choices(listOf(portrait, audio)).single()
+        assertEquals(1080, first.height)
+        val selection = requireNotNull(first.selection)
+        assertEquals(1920, selection.codedHeight)
+        val alternate = portrait.copy(id = "new", bitrate = 9999.0)
+        assertEquals(listOf(portrait, audio), selection.resolve(listOf(alternate, audio, portrait)))
+        assertNull(selection.resolve(listOf(portrait.copy(videoCodec = "vp9"), audio)))
+        assertNull(selection.resolve(listOf(portrait)))
+        assertEquals(listOf(portrait), selection.copy(audioKey = null).resolve(listOf(portrait, audio)))
+        val unknown = StreamFormat.choices(listOf(portrait.copy(nominalHeight = null), audio)).single()
+        assertEquals("1080×1920", unknown.label)
+    }
 
     @Test
     fun choicesPreferCompatibleTracksAtExactHeights() {

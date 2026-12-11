@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import com.frame.eclipse.FrameApp
 import com.frame.eclipse.data.Preferences
+import com.frame.eclipse.data.TrackSelection
 import org.json.JSONObject
 
 class Engine(private val context: Context) {
@@ -258,6 +259,10 @@ class Engine(private val context: Context) {
                 row.optString("acodec", "none"),
                 row.optDouble("tbr", 0.0),
                 row.optLong("filesize", row.optLong("filesize_approx", -1)).takeIf { it > 0 },
+                row.optInt("width").takeIf { it > 0 },
+                Regex("""(?:^|\s)(\d{3,4})p(?:\d+)?(?:$|\s)""").find(row.optString("format_note"))
+                    ?.groupValues?.get(1)?.toIntOrNull(),
+                row.optInt("rotation", -1).takeIf { it in setOf(0, 90, 180, 270) },
             )
         }
     }
@@ -273,16 +278,21 @@ class Engine(private val context: Context) {
             StreamFormat.choices(rows),
             rows.any { it.hasAudio },
             data.optString("thumbnail").takeIf { it.startsWith("https://") },
+            audioSelection = StreamFormat.audio(rows, preferAac = false)?.let { TrackSelection(audioKey = it.key) },
         )
     }
 
     suspend fun streams(url: String, height: Int?, silentVideo: Boolean = false): List<String> =
         transferTracks(url, height, silentVideo).map { it.url }
 
-    internal suspend fun transferTracks(url: String, height: Int?, silentVideo: Boolean): List<TransferTrack> {
-        fun StreamFormat.track() = TransferTrack(this.url, listOf(id, extension, this.height, videoCodec, audioCodec).joinToString("/"))
+    internal suspend fun transferTracks(url: String, height: Int?, silentVideo: Boolean,
+        selection: TrackSelection? = null): List<TransferTrack> {
+        fun StreamFormat.track() = TransferTrack(this.url, key)
         if (Rules.url(url).host.lowercase() !in Rules.youtubeHosts) return listOf(TransferTrack(url, "direct"))
         val rows = metadata(url).formats
+        if (selection != null)
+            return selection.resolve(rows)?.map { it.track() }
+                ?: throw SourceUnavailable(R.string.format_changed, context)
         val audio = StreamFormat.audio(rows, preferAac = height != null)
         if (height == null)
             return listOf(requireNotNull(audio) { context.getString(R.string.no_audio_track) }.track())
@@ -395,6 +405,16 @@ class Engine(private val context: Context) {
             )
         )
 
+    private fun displayRotation(stream: JSONObject): Int {
+        val sideData = stream.optJSONArray("side_data_list")
+        val matrix = (0 until (sideData?.length() ?: 0)).mapNotNull { i ->
+            sideData?.optJSONObject(i)?.takeIf { it.has("rotation") }
+        }.firstOrNull()
+        // ffprobe reports display-matrix rotation counter-clockwise; Android reports clockwise.
+        val clockwise = matrix?.let { -it.optInt("rotation") } ?: stream.optJSONObject("tags")?.optInt("rotate") ?: 0
+        return Math.floorMod(clockwise, 360)
+    }
+
     suspend fun verify(
         file: File,
         mp3: Boolean,
@@ -406,7 +426,7 @@ class Engine(private val context: Context) {
     }
 
     internal suspend fun verifyPrepared(media: PreparedMedia, mp3: Boolean, height: Int?,
-        expectedDurationMs: Long?, silentVideo: Boolean) {
+        expectedDurationMs: Long?, silentVideo: Boolean, selection: TrackSelection? = null) {
         val file = media.file
         val result = media.inspection ?: probe(file)
         val format = result.getJSONObject("format")
@@ -433,7 +453,9 @@ class Engine(private val context: Context) {
                     (silentVideo || tracks.any { it.optString("codec_type") == "audio" }) &&
                     tracks.any {
                         it.optString("codec_type") == "video" &&
-                            (height == null || it.optInt("height") == height)
+                            (height == null || it.optInt("height") == height) &&
+                            (selection?.codedWidth == null || it.optInt("width") == selection.codedWidth) &&
+                            (selection?.rotation == null || displayRotation(it) == selection.rotation)
                     }
         ) {
             context.getString(R.string.verify_failed)

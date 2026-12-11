@@ -47,6 +47,11 @@ enum class Stage {
     CANCELLED,
 }
 
+data class TrackSelection(
+    val videoKey: String? = null, val audioKey: String? = null, val codedWidth: Int? = null,
+    val codedHeight: Int? = null, val rotation: Int? = null,
+)
+
 @Entity(tableName = "jobs", indices = [Index(value = ["confirmationId", "ordinal"], unique = true)])
 data class JobRow(
     @PrimaryKey val id: String,
@@ -70,6 +75,7 @@ data class JobRow(
     @ColumnInfo(defaultValue = "0") val retryAt: Long = 0,
     val expectedDurationMs: Long? = null,
     @ColumnInfo(defaultValue = "0") val silentVideo: Boolean = false,
+    @Embedded(prefix = "selected_") val selection: TrackSelection? = null,
 )
 
 @Entity(tableName = "transfer_tracks", primaryKeys = ["jobId", "ordinal"],
@@ -199,7 +205,7 @@ interface Catalog {
         }
         check(existing.size == rows.size && existing.zip(rows).all { (old, new) ->
             old.id == new.id && old.source == new.source && old.kind == new.kind &&
-                old.quality == new.quality && old.destination == new.destination
+                old.quality == new.quality && old.destination == new.destination && old.selection == new.selection
         })
         return false
     }
@@ -332,9 +338,10 @@ interface Catalog {
 
 @Database(
     entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class, TrackCheckpoint::class],
-    version = 7,
+    version = 8,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
-        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
+        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
+        AutoMigration(from = 7, to = 8)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

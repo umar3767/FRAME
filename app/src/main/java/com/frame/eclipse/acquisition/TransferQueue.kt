@@ -238,7 +238,7 @@ internal class TransferQueue(
                     if (transferNetwork != null && transferNetwork != connectivity.activeNetwork &&
                         Rules.url(source).host.lowercase() in Rules.youtubeHosts)
                         throw SourceUnavailable(R.string.extractor_route_unavailable, this)
-                    val tracks = app.engine.transferTracks(source, row.quality, row.silentVideo)
+                    val tracks = app.engine.transferTracks(source, row.quality, row.silentVideo, row.selection)
                     transition(Stage.DOWNLOADING)
                     val transfer = TrackTransfer(dao, row)
                     val start = SystemClock.elapsedRealtime()
@@ -271,12 +271,13 @@ internal class TransferQueue(
             val mp3 = row.kind == "MP3"
             val output = File(directory, if (mp3) "result.mp3" else "result.mp4")
             transition(Stage.PROCESSING)
+            val codedHeight = row.selection?.codedHeight ?: row.quality
             val prepared = if (local) app.media.readMedia(row.source.removePrefix("media:")) {
                 app.engine.convert(inputs, output, mp3, row.silentVideo)
                 Engine.PreparedMedia(output)
-            } else app.engine.prepareStaged(inputs, output, mp3, row.quality, row.silentVideo)
+            } else app.engine.prepareStaged(inputs, output, mp3, codedHeight, row.silentVideo)
             transition(Stage.VERIFYING)
-            app.engine.verifyPrepared(prepared, mp3, row.quality, row.expectedDurationMs, row.silentVideo)
+            app.engine.verifyPrepared(prepared, mp3, codedHeight, row.expectedDurationMs, row.silentVideo, row.selection)
             app.media.publish(id, row.title, prepared.file, destination = row.destination, attempt = attempt)
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException)

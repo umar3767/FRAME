@@ -4,6 +4,7 @@ import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import com.frame.eclipse.R
 import com.frame.eclipse.domain.Rules
+import com.frame.eclipse.data.TrackSelection
 import java.io.IOException
 import okhttp3.*
 import kotlinx.coroutines.*
@@ -13,7 +14,8 @@ import java.util.concurrent.atomic.AtomicReference
 class SourceUnavailable(val resource: Int, context: android.content.Context, val retryAt: Long? = null) :
     Exception(context.getString(resource))
 
-data class Choice(val height: Int, val format: String, val bytes: Long?)
+data class Choice(val height: Int, val format: String, val bytes: Long?,
+    val selection: TrackSelection? = null, val label: String = "${height}p")
 
 data class Source(
     val url: String,
@@ -23,6 +25,7 @@ data class Source(
     val audio: Boolean,
     val thumbnail: String? = null,
     val preview: ByteArray? = null,
+    val audioSelection: TrackSelection? = null,
 )
 
 internal class RangeRejected : IOException()
@@ -250,14 +253,20 @@ internal constructor(
             reader.setDataSource(source)
             fun value(key: Int) = reader.extractMetadata(key)
             val height = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            val width = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val rotation = value(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
             val audio = value(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             require(height != null || audio) { context.getString(R.string.no_formats) }
             val title =
                 value(MediaMetadataRetriever.METADATA_KEY_TITLE)
                     ?: Rules.url(url).path.substringAfterLast('/').ifBlank { "FRAME" }
             val choices =
-                if (height != null && height in 144..2160)
-                    listOf(Choice(height, "direct", initial.takeIf { it > 0 }))
+                if (height != null && (height in 144..2160 || (height > 2160 && width != null && width in 144..2160))) {
+                    val label = if (width != null && (width < height || rotation in listOf(90, 270)))
+                        "${width}×${height}" else "${height}p"
+                    listOf(Choice(height, "direct", initial.takeIf { it > 0 },
+                        TrackSelection("direct", null, width, height, rotation), label))
+                }
                 else emptyList()
             val preview =
                 if (height != null && android.os.Build.VERSION.SDK_INT >= 27)
