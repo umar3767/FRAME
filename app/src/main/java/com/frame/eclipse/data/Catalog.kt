@@ -72,6 +72,9 @@ data class JobRow(
     @ColumnInfo(defaultValue = "0") val silentVideo: Boolean = false,
 )
 
+@Entity(tableName = "pending_removals")
+data class PendingRemoval(@PrimaryKey val id: String, val fileName: String)
+
 @Entity(tableName = "publications")
 data class Publication(
     @PrimaryKey val jobId: String,
@@ -88,6 +91,12 @@ private const val TRANSFER_KIND_FILTER =
 
 @Dao
 interface Catalog {
+    @Insert suspend fun prepareRemoval(removal: PendingRemoval)
+
+    @Query("SELECT * FROM pending_removals") suspend fun pendingRemovals(): List<PendingRemoval>
+
+    @Query("DELETE FROM pending_removals WHERE id=:id") suspend fun finishRemoval(id: String)
+
     @Insert suspend fun prepare(entry: Publication)
 
     @Update suspend fun update(entry: Publication)
@@ -292,10 +301,10 @@ interface Catalog {
 }
 
 @Database(
-    entities = [Media::class, JobRow::class, Publication::class],
-    version = 5,
+    entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class],
+    version = 6,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
-        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class)],
+        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

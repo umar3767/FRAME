@@ -376,7 +376,7 @@ internal class TransferQueue(
                             Stage.INTERRUPTED,
                         ) && !(interrupted && state == Stage.DOWNLOADING) && dao.pending(id) == null
                 )
-                    directory.deleteRecursively()
+                    app.media.clearStaging(id)
             }
         }
     }

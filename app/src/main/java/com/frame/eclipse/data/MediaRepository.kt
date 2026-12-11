@@ -9,6 +9,12 @@ import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import com.frame.eclipse.R
 import com.frame.eclipse.domain.Rules
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.FileVisitResult
+import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import java.io.File
 import java.io.InputStream
@@ -21,16 +27,16 @@ internal class StorageFull : java.io.IOException()
 
 class MediaRepository(private val context: Context, private val db: FrameDb) {
     private val root
-        get() = File(context.filesDir, "media").apply { mkdirs() }
+        get() = directory(context.filesDir, "media")
 
     val stage
-        get() = File(context.filesDir, "staging").apply { mkdirs() }
+        get() = directory(context.filesDir, "staging")
 
     private val publicationLock = Mutex()
     private val dao = db.catalog()
     private val readers = mutableMapOf<String, Int>()
     private val writers = mutableSetOf<String>()
-    private val deleting get() = File(context.filesDir, "pending-deletions")
+    private val deleting get() = directory(context.filesDir, "pending-deletions")
 
     internal suspend fun <T> readMedia(id: String, block: suspend () -> T): T {
         synchronized(readers) {
@@ -61,7 +67,16 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
     suspend fun rename(id: String, title: String) = writeMedia(id) { dao.rename(id, title) }
 
 
-    fun file(item: Media) = File(root, item.fileName)
+    private fun child(parent: File, name: String): File {
+        require(name.isNotEmpty() && name !in listOf(".", "..") && File(name).name == name)
+        return File(parent, name).also { check(!Files.isSymbolicLink(it.toPath())) }
+    }
+
+    private fun directory(parent: File, name: String) = child(parent, name).also {
+        check(Files.isDirectory(it.toPath(), NOFOLLOW_LINKS) || it.mkdir() || Files.isDirectory(it.toPath(), NOFOLLOW_LINKS))
+    }
+
+    fun file(item: Media) = child(root, item.fileName)
 
     fun playbackItem(item: Media): androidx.media3.common.MediaItem =
         androidx.media3.common.MediaItem.Builder()
@@ -75,7 +90,23 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
     fun share(item: Media): Uri =
         FileProvider.getUriForFile(context, context.packageName + ".files", file(item))
 
-    fun staging(id: String) = File(stage, UUID.fromString(id).toString()).apply { mkdirs() }
+    fun staging(id: String) = directory(stage, UUID.fromString(id).toString())
+
+    internal fun clearStaging(id: String) {
+        val work = File(stage, UUID.fromString(id).toString()).toPath()
+        if (!Files.exists(work, NOFOLLOW_LINKS)) return
+        Files.walkFileTree(work, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.delete(file)
+                return FileVisitResult.CONTINUE
+            }
+            override fun postVisitDirectory(dir: Path, error: java.io.IOException?): FileVisitResult {
+                if (error != null) throw error
+                Files.delete(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
+    }
 
     suspend fun stream(
         input: InputStream,
@@ -135,7 +166,7 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
                 publish(id, title, temp)
             } finally {
                 withContext(NonCancellable) {
-                    if (dao.pending(id) == null) temp.parentFile?.deleteRecursively()
+                    if (dao.pending(id) == null) clearStaging(id)
                 }
             }
         }
@@ -271,7 +302,7 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         publicationLock.withLock {
             if (dao.job(id)?.stage != Stage.CANCELLED) return@withLock
             val entry = dao.pending(id)
-            if (entry != null) discard(entry) else staging(id).deleteRecursively()
+            if (entry != null) discard(entry) else clearStaging(id)
         }
     }
 
@@ -287,18 +318,33 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         }
         val unpublished = file(entry.media)
         check(!unpublished.exists() || unpublished.delete())
-        check(staging(entry.jobId).deleteRecursively())
+        clearStaging(entry.jobId)
         dao.indexed(entry.jobId)
     }
 
     suspend fun recover() =
         withContext(Dispatchers.IO) {
+            val removals = dao.pendingRemovals().associateBy { it.id }
+            for (record in removals.values) {
+                writeMedia(record.id) {
+                    if (Files.isSymbolicLink(File(deleting, record.id).toPath())) return@writeMedia
+                    val pending = child(deleting, record.id)
+                    val item = dao.find(record.id)
+                    if (item == null) {
+                        if (pending.exists() && !pending.delete()) return@writeMedia
+                    } else if (pending.exists()) {
+                        if (item.fileName != record.fileName || file(item).exists() ||
+                            !pending.renameTo(file(item))) return@writeMedia
+                    }
+                    dao.finishRemoval(record.id)
+                }
+            }
+            // v5 could stop after a rename with no journal row. Restore only a matching catalog item.
             for (pending in deleting.listFiles().orEmpty()) {
-                if (!java.nio.file.Files.isRegularFile(pending.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue
+                if (pending.name in removals || !Files.isRegularFile(pending.toPath(), NOFOLLOW_LINKS)) continue
                 writeMedia(pending.name) {
-                    val item = dao.find(pending.name)
-                    if (item == null) pending.delete()
-                    else if (!file(item).exists()) check(pending.renameTo(file(item)))
+                    val item = dao.find(pending.name) ?: return@writeMedia
+                    if (!file(item).exists() && pending.length() == item.bytes) pending.renameTo(file(item))
                 }
             }
             publicationLock.withLock {
@@ -325,7 +371,7 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
     private suspend fun finish(entry: Publication): Media {
         val item = entry.media
         val target = file(item)
-        val staged = File(staging(entry.jobId), entry.stagedName)
+        val staged = child(staging(entry.jobId), entry.stagedName)
         if (!target.exists())
             check(staged.renameTo(target)) { context.getString(R.string.save_failed) }
         check(target.length() == item.bytes) { context.getString(R.string.size_failed) }
@@ -415,21 +461,23 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         withContext(Dispatchers.IO) {
             writeMedia(item.id) {
                 beforeRemove()
-                check(File(item.id).name == item.id && item.id !in listOf("", ".", ".."))
                 val original = file(item)
-                val pending = File(deleting, item.id)
-                if (original.exists()) {
-                    check(deleting.isDirectory || deleting.mkdir())
-                    check(!pending.exists() && original.renameTo(pending)) { context.getString(R.string.delete_failed) }
+                val pending = child(deleting, item.id)
+                check(!pending.exists()) { context.getString(R.string.delete_failed) }
+                withContext(NonCancellable) {
+                    dao.prepareRemoval(PendingRemoval(item.id, item.fileName))
+                    try {
+                        if (original.exists()) check(original.renameTo(pending)) {
+                            context.getString(R.string.delete_failed)
+                        }
+                        dao.remove(item.id)
+                    } catch (e: Exception) {
+                        if (!pending.exists() || (!original.exists() && pending.renameTo(original)))
+                            dao.finishRemoval(item.id)
+                        throw e
+                    }
+                    if (!pending.exists() || pending.delete()) dao.finishRemoval(item.id)
                 }
-                try {
-                    withContext(NonCancellable) { dao.remove(item.id) }
-                } catch (e: Exception) {
-                    if (pending.exists() && !original.exists()) pending.renameTo(original)
-                    throw e
-                }
-                // If unlink fails, startup can retry from the committed catalog state.
-                pending.delete()
             }
             Unit
         }

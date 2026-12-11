@@ -487,6 +487,39 @@ class CatalogTest {
     }
 
     @Test
+    fun recoveryOnlyUnlinksJournalOwnedFilesAndNeverFollowsStagingLinks() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val isolated = File(ctx.cacheDir, "recover-" + UUID.randomUUID()).apply { mkdirs() }
+        val repo = MediaRepository(object : android.content.ContextWrapper(ctx) {
+            override fun getFilesDir(): File = isolated
+        }, db)
+        val id = UUID.randomUUID().toString()
+        val trash = File(isolated, "pending-deletions").apply { mkdirs() }
+        val owned = File(trash, id).apply { writeText("deleted") }
+        val unknown = File(trash, "notes.txt").apply { writeText("keep") }
+        val outside = File(isolated, "original").apply { mkdirs() }
+        val source = File(outside, "song").apply { writeText("untouched") }
+        val link = File(repo.staging(id), "foreign")
+        try {
+            db.catalog().prepareRemoval(PendingRemoval(id, "$id.mp3"))
+            repo.recover()
+            assertFalse(owned.exists())
+            assertEquals("keep", unknown.readText())
+            java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+            repo.clearStaging(id)
+            assertEquals("untouched", source.readText())
+            assertFalse(link.exists())
+            assertTrue(db.catalog().pendingRemovals().isEmpty())
+        } finally {
+            java.nio.file.Files.deleteIfExists(link.toPath())
+            isolated.deleteRecursively()
+            db.close()
+        }
+        Unit
+    }
+
+    @Test
     fun commitDecisionWinsOnlyAfterVerificationAndSurvivesInterrupt() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
