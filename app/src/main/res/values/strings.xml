@@ -251,4 +251,6 @@
   <string name="file_busy">Файл используется. Дождитесь завершения операции.</string>
   <string name="delete_count">Удалено %1$d из %2$d. %3$s</string>
   <string name="delete_stops_playback">" Воспроизведение выбранного файла остановится."</string>
+  <string name="transfer_start_denied">Android отложил запуск. Откройте FRAME и нажмите «Повторить».</string>
+  <string name="extractor_route_unavailable">Анализ этого источника доступен в основной сети устройства.</string>
 </resources>

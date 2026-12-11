@@ -77,12 +77,13 @@ internal constructor(
     }
 
     /** The block reads one response at a time, including redirect and metadata range requests. */
-    internal suspend fun <T> cancellable(block: suspend (HttpMedia) -> T): T = coroutineScope {
+    internal suspend fun <T> cancellable(network: android.net.Network? = null, block: suspend (HttpMedia) -> T): T = coroutineScope {
         val owner = coroutineContext.job
         val active = AtomicReference<Call?>()
         val scoped = HttpMedia(context, object : Call.Factory {
             override fun newCall(request: Request): Call {
-                val call = calls.newCall(request)
+                val routed = if (network == null) request else request.newBuilder().tag(android.net.Network::class.java, network).build()
+                val call = calls.newCall(routed)
                 active.set(call)
                 if (!owner.isActive) call.cancel()
                 return call

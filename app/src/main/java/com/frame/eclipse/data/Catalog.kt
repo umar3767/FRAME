@@ -23,6 +23,12 @@ data class Media(
         get() = mime.startsWith("video/")
 }
 
+enum class TransferKind {
+    ALL, LOCAL, REMOTE;
+
+    fun accepts(row: JobRow) = this == ALL || (this == LOCAL) == row.source.startsWith("media:")
+}
+
 enum class Stage {
     QUEUED,
     RESOLVING,
@@ -76,6 +82,9 @@ data class Publication(
     val copied: Boolean = false,
     @ColumnInfo(defaultValue = "0") val creatingDocument: Boolean = false,
 )
+
+private const val TRANSFER_KIND_FILTER =
+    "(:kind='ALL' OR (:kind='LOCAL' AND source LIKE 'media:%') OR (:kind='REMOTE' AND source NOT LIKE 'media:%'))"
 
 @Dao
 interface Catalog {
@@ -146,14 +155,14 @@ interface Catalog {
         return false
     }
 
-    @Query("SELECT * FROM jobs WHERE stage='QUEUED' AND retryAt<=:now ORDER BY created, rowid LIMIT 1")
-    suspend fun next(now: Long = System.currentTimeMillis()): JobRow?
+    @Query("SELECT * FROM jobs WHERE " + TRANSFER_KIND_FILTER + " AND stage='QUEUED' AND retryAt<=:now ORDER BY created, rowid LIMIT 1")
+    suspend fun next(now: Long = System.currentTimeMillis(), kind: TransferKind = TransferKind.ALL): JobRow?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM jobs WHERE stage IN ('QUEUED','WAITING_WIFI','WAITING_NETWORK'))")
-    suspend fun needsScheduler(): Boolean
+    @Query("SELECT EXISTS(SELECT 1 FROM jobs WHERE " + TRANSFER_KIND_FILTER + " AND stage IN ('QUEUED','WAITING_WIFI','WAITING_NETWORK'))")
+    suspend fun needsScheduler(kind: TransferKind = TransferKind.ALL): Boolean
 
-    @Query("SELECT MIN(retryAt) FROM jobs WHERE stage='QUEUED'")
-    suspend fun earliestQueued(): Long?
+    @Query("SELECT MIN(retryAt) FROM jobs WHERE " + TRANSFER_KIND_FILTER + " AND stage='QUEUED'")
+    suspend fun earliestQueued(kind: TransferKind = TransferKind.ALL): Long?
 
     @Query("SELECT * FROM jobs WHERE id=:id") suspend fun job(id: String): JobRow?
 
@@ -163,8 +172,8 @@ interface Catalog {
     suspend fun claim(id: String, now: Long = System.currentTimeMillis()): Int
 
     @Transaction
-    suspend fun claimNext(): JobRow? {
-        val row = next() ?: return null
+    suspend fun claimNext(kind: TransferKind = TransferKind.ALL): JobRow? {
+        val row = next(kind = kind) ?: return null
         return if (claim(row.id) == 1) job(row.id) else null
     }
 
@@ -252,6 +261,16 @@ interface Catalog {
         "UPDATE jobs SET stage='INTERRUPTED' WHERE commitDecided=0 AND id=:id AND attempt=:attempt AND stage IN ('RESOLVING','DOWNLOADING','PROCESSING','VERIFYING','PUBLISHING')"
     )
     suspend fun interruptAttempt(id: String, attempt: Int): Int
+
+    @Query("UPDATE jobs SET stage='QUEUED' WHERE id=:id AND attempt=:attempt AND stage IN ('RESOLVING','DOWNLOADING')")
+    suspend fun yieldNetwork(id: String, attempt: Int): Int
+
+    @Query("UPDATE jobs SET stage='QUEUED' WHERE id=:id AND attempt=:attempt AND stage='INTERRUPTED'")
+    suspend fun resumeAfterSystemStop(id: String, attempt: Int)
+
+    @Query("UPDATE jobs SET stage='INTERRUPTED',problem=:reason WHERE " + TRANSFER_KIND_FILTER +
+        " AND stage IN ('QUEUED','WAITING_WIFI','WAITING_NETWORK')")
+    suspend fun interruptQueued(kind: TransferKind, reason: String)
 
     @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_WIFI'") suspend fun wakeWifi(): Int
 

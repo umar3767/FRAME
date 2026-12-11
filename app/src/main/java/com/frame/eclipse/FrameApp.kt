@@ -24,14 +24,19 @@ class FrameApp : Application() {
         startup.start()
     }
 
-    fun interruptTransfer(id: String, attempt: Int) {
-        storageScope.launch { db.catalog().interruptAttempt(id, attempt) }
+    fun interruptTransfer(id: String, attempt: Int, reschedule: Boolean = false) {
+        storageScope.launch {
+            val dao = db.catalog()
+            if (dao.interruptAttempt(id, attempt) == 1 && reschedule)
+                dao.resumeAfterSystemStop(id, attempt)
+        }
     }
 
     fun savePosition(id: String, ms: Long) {
         storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
     }
 
+    internal val transfers by lazy { TransferControl(this) }
     internal val transferWriter = kotlinx.coroutines.sync.Mutex()
     internal val sourceLinks = SourceLinks()
     val db by lazy { Room.databaseBuilder(this, FrameDb::class.java, "frame.db").build() }

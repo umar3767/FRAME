@@ -24,22 +24,21 @@ internal fun NetworkCapabilities?.permitsWifiTransfer(): Boolean =
     this != null && permitsWifiTransfer(hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
         hasTransport(NetworkCapabilities.TRANSPORT_VPN), hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
 
-/** One application-scoped pool for the current Android network. DNS and sockets use the same route. */
+/** Keep independent pools for the job-assigned network and other active routes. DNS and sockets use the same route. */
 internal class NetworkCalls(private val app: FrameApp) : Call.Factory {
     private val connectivity = app.getSystemService(ConnectivityManager::class.java)
-    private val active = mutableSetOf<Call>()
-    private var route: Network? = null
-    private var client: OkHttpClient? = null
+    private val clients = mutableMapOf<Network, OkHttpClient>()
+    private val active = mutableMapOf<Call, Network>()
     private var wifiOnly = true
 
     init {
-        connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val networks = android.net.NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        connectivity.registerNetworkCallback(networks, object : ConnectivityManager.NetworkCallback() {
             override fun onLost(network: Network) = invalidate(network)
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 synchronized(this@NetworkCalls) {
-                    val current = route ?: return
-                    if (current != connectivity.activeNetwork ||
-                        (network == current && wifiOnly && !caps.permitsWifiTransfer())) invalidate(current)
+                    if (wifiOnly && !caps.permitsWifiTransfer()) invalidate(network)
                 }
             }
         })
@@ -47,9 +46,9 @@ internal class NetworkCalls(private val app: FrameApp) : Call.Factory {
             app.prefs.values.map { it[Preferences.wifi] == true }.distinctUntilChanged().collect { only ->
                 synchronized(this@NetworkCalls) {
                     wifiOnly = only
-                    val current = route
-                    if (only && current != null && !connectivity.getNetworkCapabilities(current).permitsWifiTransfer())
-                        invalidate(current)
+                    if (only) clients.keys.toList().filter {
+                        !connectivity.getNetworkCapabilities(it).permitsWifiTransfer()
+                    }.forEach(::invalidate)
                 }
             }
         }
@@ -57,13 +56,11 @@ internal class NetworkCalls(private val app: FrameApp) : Call.Factory {
 
     @Synchronized
     private fun invalidate(network: Network) {
-        if (network != route) return
-        val calls = active.toList()
-        active.clear()
-        route = null
-        client?.connectionPool?.evictAll()
-        client = null
-        calls.forEach(Call::cancel)
+        clients.remove(network)?.connectionPool?.evictAll()
+        active.filterValues { it == network }.keys.toList().forEach { call ->
+            active.remove(call)
+            call.cancel()
+        }
     }
 
     override fun newCall(request: Request): Call {
@@ -71,15 +68,10 @@ internal class NetworkCalls(private val app: FrameApp) : Call.Factory {
         val only = runBlocking { app.prefs.values.first()[Preferences.wifi] == true }
         synchronized(this) {
             wifiOnly = only
-            val network = connectivity.activeNetwork ?: throw IOException(app.getString(R.string.waiting_network))
+            val network = request.tag(Network::class.java) ?: connectivity.activeNetwork ?: throw IOException(app.getString(R.string.waiting_network))
             if (only && !connectivity.getNetworkCapabilities(network).permitsWifiTransfer())
                 throw SourceUnavailable(R.string.waiting_wifi, app)
-            if (network != route) {
-                route?.let(::invalidate)
-                route = network
-                client = buildClient(network)
-            }
-            return requireNotNull(client).newCall(request)
+            return clients.getOrPut(network) { buildClient(network) }.newCall(request)
         }
     }
 
@@ -98,10 +90,12 @@ internal class NetworkCalls(private val app: FrameApp) : Call.Factory {
             .eventListener(object : EventListener() {
                 override fun callStart(call: Call) {
                     synchronized(this@NetworkCalls) {
-                        if (route != network || connectivity.activeNetwork != network ||
-                            (wifiOnly && !connectivity.getNetworkCapabilities(network).permitsWifiTransfer()))
+                        val caps = connectivity.getNetworkCapabilities(network)
+                        val needsDefault = call.request().tag(Network::class.java) == null
+                        if (caps == null || (needsDefault && connectivity.activeNetwork != network) ||
+                            (wifiOnly && !caps.permitsWifiTransfer()))
                             call.cancel()
-                        else active.add(call)
+                        else active[call] = network
                     }
                 }
                 override fun callEnd(call: Call) { synchronized(this@NetworkCalls) { active.remove(call) } }

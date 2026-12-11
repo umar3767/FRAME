@@ -322,6 +322,24 @@ class CatalogTest {
     }
 
     @Test
+    fun schedulerClaimsOnlyItsOwnKindOfWork() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val local = JobRow("local", "media:1", "Файл", "MP3", null, null, 1)
+            val remote = local.copy(id = "remote", source = "https://media.example.org/file.mp4")
+            dao.enqueue(listOf(local, remote))
+            assertEquals(remote.id, dao.claimNext(TransferKind.REMOTE)?.id)
+            assertNull(dao.claimNext(TransferKind.REMOTE))
+            assertEquals(local.id, dao.claimNext(TransferKind.LOCAL)?.id)
+            assertNull(dao.claimNext(TransferKind.ALL))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun storageWaitPreservesJobAndAllowsNextEligibleTransfer() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
