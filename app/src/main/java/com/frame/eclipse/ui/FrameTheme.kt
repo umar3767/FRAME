@@ -41,11 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/* ───────────── 1. COLORS ─────────────
- * Rules: max ONE accent per screen, max TWO surface levels.
- * `ink`  = main CTA (one per screen). `clay` = rare live accent
- * (progress, heart, seek). Clay on cream is ~3.6:1: use for graphics and
- * large text only, never for small body text. */
+/** PLATINUM role colors shared by Compose screens, controls and system surfaces. */
 @Immutable
 data class FrameColors(
     val bg: Color,        // screen background
@@ -54,43 +50,32 @@ data class FrameColors(
     val line: Color,      // 1dp hairlines instead of shadows
     val text: Color,
     val muted: Color,
-    val ink: Color,       // primary button fill
+    val ink: Color,       // selected control fill
     val onInk: Color,
-    val clay: Color,      // live accent
+    val clay: Color,      // active progress and icons
     val success: Color,
     val error: Color,
     val scrim: Color,
+    val mutedSurface: Color, val track: Color, val tertiaryText: Color, val outline: Color,
+    val download: Color = Color(0xFF0D0D10), val onDownload: Color = Color.White,
 )
 
 val FrameLight = FrameColors(
-    bg = Color(0xFFF5F0E8),
-    surface = Color(0xFFFBF8F3),
-    raised = Color(0xFFEFE7DB),
-    line = Color(0xFFE6DCCF),
-    text = Color(0xFF1F1A16),
-    muted = Color(0xFF6F655A),
-    ink = Color(0xFF39291F),
-    onInk = Color(0xFFFBF8F3),
-    clay = Color(0xFFC9673F),
-    success = Color(0xFF506452),
-    error = Color(0xFFA14435),
-    scrim = Color(0x52211B16),
+    bg = Color(0xFFEDEDF0), surface = Color(0xFFF8F8FA), raised = Color.White,
+    line = Color(0xFFD1D2D6), text = Color(0xFF202124), muted = Color(0xFF55565A),
+    ink = Color(0xFF242529), onInk = Color.White, clay = Color(0xFF242529),
+    success = Color(0xFF356247), error = Color(0xFF963C43), scrim = Color(0x61000000),
+    mutedSurface = Color(0xFFE1E2E5), track = Color(0xFFD7D8DC),
+    tertiaryText = Color(0xFF5F6065), outline = Color(0xFF77787D),
 )
 
-// Warm charcoal, never pure black.
 val FrameDark = FrameColors(
-    bg = Color(0xFF1F1B18),
-    surface = Color(0xFF272320),
-    raised = Color(0xFF302B27),
-    line = Color(0xFF3A342F),
-    text = Color(0xFFF3EDE4),
-    muted = Color(0xFFB3A79A),
-    ink = Color(0xFFE9DFD1),
-    onInk = Color(0xFF1F1B18),
-    clay = Color(0xFFD97757),
-    success = Color(0xFF8FAE92),
-    error = Color(0xFFD9776A),
-    scrim = Color(0x99000000),
+    bg = Color(0xFF111214), surface = Color(0xFF242529), raised = Color(0xFF303135),
+    line = Color(0xFF45464A), text = Color(0xFFF2F2F4), muted = Color(0xFFB0B1B6),
+    ink = Color(0xFFC6C7CB), onInk = Color(0xFF151517), clay = Color(0xFFC6C7CB),
+    success = Color(0xFFA5BBAA), error = Color(0xFFE2A0A0), scrim = Color(0x7A000000),
+    mutedSurface = Color(0xFF19191B), track = Color(0xFF444549),
+    tertiaryText = Color(0xFFA0A1A6), outline = Color(0xFF85878C),
 )
 
 val LocalFrameColors = staticCompositionLocalOf { FrameLight }
@@ -99,22 +84,15 @@ object Frame {
     val colors: FrameColors @Composable get() = LocalFrameColors.current
 }
 
-/* ───────────── 2. TYPOGRAPHY ─────────────
- * Serif = screen titles, player title, empty-state titles (light weight).
- * Sans  = all UI. Bundle fonts in res/font and swap the two lines below:
- *   FontFamily(Font(R.font.newsreader_light, FontWeight.Light), ...)
- *   FontFamily(Font(R.font.inter_regular, FontWeight.Normal), ...) */
-val FrameSerif: FontFamily = FontFamily.Serif      // TODO: Newsreader / Lora
-// Use the Inter resource already shipped by FRAME. Keep the source's generic Serif until a font is approved.
 val FrameSans: FontFamily = FontFamily(Font(com.frame.eclipse.R.font.inter))
 
 val FrameTypography = Typography(
     headlineMedium = TextStyle( // screen title: "Медиатека"
-        fontFamily = FrameSerif, fontWeight = FontWeight.Light,
-        fontSize = 27.sp, lineHeight = 32.sp,
+        fontFamily = FrameSans, fontWeight = FontWeight.Normal,
+        fontSize = 29.sp, lineHeight = 35.sp,
     ),
     titleLarge = TextStyle(     // section: "Продолжить просмотр"
-        fontFamily = FrameSerif, fontWeight = FontWeight.Normal,
+        fontFamily = FrameSans, fontWeight = FontWeight.Medium,
         fontSize = 19.sp, lineHeight = 24.sp,
     ),
     titleMedium = TextStyle(    // media title
@@ -240,7 +218,7 @@ fun FrameTheme(
     val scheme = if (darkTheme) {
         darkColorScheme(
             background = c.bg, surface = c.surface, onSurface = c.text,
-            surfaceVariant = c.raised, surfaceContainer = c.surface,
+            surfaceVariant = c.mutedSurface, surfaceContainer = c.surface,
             surfaceContainerLow = c.surface, surfaceContainerHigh = c.raised,
             surfaceContainerHighest = c.raised, surfaceContainerLowest = c.bg,
             outlineVariant = c.line, scrim = c.scrim,
@@ -252,13 +230,13 @@ fun FrameTheme(
             tertiaryContainer = c.raised, onTertiaryContainer = c.text,
             inverseSurface = c.ink, inverseOnSurface = c.onInk, inversePrimary = c.onInk,
             surfaceTint = c.surface, surfaceBright = c.surface, surfaceDim = c.bg,
-            onSecondary = c.onInk, outline = c.line, error = c.error,
+            onSecondary = c.onInk, outline = c.outline, error = c.error,
             onError = c.onInk, errorContainer = c.raised, onErrorContainer = c.error,
         )
     } else {
         lightColorScheme(
             background = c.bg, surface = c.surface, onSurface = c.text,
-            surfaceVariant = c.raised, surfaceContainer = c.surface,
+            surfaceVariant = c.mutedSurface, surfaceContainer = c.surface,
             surfaceContainerLow = c.surface, surfaceContainerHigh = c.raised,
             surfaceContainerHighest = c.raised, surfaceContainerLowest = c.bg,
             outlineVariant = c.line, scrim = c.scrim,
@@ -270,7 +248,7 @@ fun FrameTheme(
             tertiaryContainer = c.raised, onTertiaryContainer = c.text,
             inverseSurface = c.ink, inverseOnSurface = c.onInk, inversePrimary = c.onInk,
             surfaceTint = c.surface, surfaceBright = c.surface, surfaceDim = c.bg,
-            onSecondary = c.onInk, outline = c.line, error = c.error,
+            onSecondary = c.onInk, outline = c.outline, error = c.error,
             onError = c.onInk, errorContainer = c.raised, onErrorContainer = c.error,
         )
     }

@@ -45,47 +45,23 @@ fun Home(
     val keyboard = LocalSoftwareKeyboardController.current
     val linkFocus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(230.dp)) {
-            if (sandLight) {
-                // Exact isolated Figma artwork, not a screenshot of the application.
-                val relief = remember(context.resources) {
-                    context.resources.openRawResource(R.raw.sand_brand_relief)
-                        .bufferedReader().use { reader ->
-                            val bytes = android.util.Base64.decode(reader.readText(), android.util.Base64.DEFAULT)
-                            requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                                .asImageBitmap()
-                        }
-                }
-                Image(
-                    relief, contentDescription = null,
-                    modifier = Modifier.align(Alignment.TopCenter).offset(y = 50.dp)
-                        .fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                        .height(maxWidth * (230f / 393f)),
-                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
-                )
-            } else Arc(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxWidth().height(104.dp).platinumWave(hero = true)) {
             Column(
-                Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 30.dp),
+                Modifier.align(Alignment.TopStart).padding(start = contentGutter, top = 20.dp),
                 horizontalAlignment = Alignment.Start,
             ) {
                 Text(
                     "FRAME",
                     letterSpacing = 7.sp,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 29.sp,
+                    fontSize = 26.sp,
+                    fontFamily = FrameSans,
+                    color = Color(0xFF151517),
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    context.getString(R.string.tagline),
-                    fontSize = 10.sp,
-                    letterSpacing = 2.4.sp,
-                    color = colors.onSurfaceVariant,
-                )
-                
             }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 20.dp).clip(FrameShapes.control).background(Frame.colors.raised)) {
                 Action(
-                    Icons.Outlined.GridView,
+                    Icons.Outlined.Settings,
                     context.getString(R.string.settings),
                     onClick = settings,
                 )
@@ -293,7 +269,7 @@ fun Library(
                     }
                 }
         }
-    Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
+    Column(Modifier.fillMaxSize().platinumWave(hero = false).padding(horizontal = contentGutter)) {
         Heading(
             if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
             else if (history) context.getString(R.string.history)
