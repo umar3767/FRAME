@@ -101,6 +101,20 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim -partition-size 2048
           disable-animations: false
           script: bash tools/device-check.sh
+      - name: Check transfer scheduler on Android 26, 31, 33 and 34
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
+        env:
+          PREVIOUS_REVISION: ${{ github.event.before }}
+        run: |
+          if [[ -n "$PREVIOUS_REVISION" ]] && git cat-file -e "$PREVIOUS_REVISION^{commit}" 2>/dev/null &&
+              git diff --quiet "$PREVIOUS_REVISION" HEAD -- app/src/main/AndroidManifest.xml \
+                app/src/main/java/com/frame/eclipse/acquisition app/src/main/java/com/frame/eclipse/data \
+                app/src/androidTest/java/com/frame/eclipse/TransferTest.kt tools/check-transfer-platforms.sh \
+                .github/workflows/frame-codex-check.yml; then
+            echo 'Transfer inputs unchanged for this push. See the last matching platform run.'
+          else
+            tools/check-transfer-platforms.sh
+          fi
       - name: Check authorized source runs independently
         if: ${{ !cancelled() }}
         run: |

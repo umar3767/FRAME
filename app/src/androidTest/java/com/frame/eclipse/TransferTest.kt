@@ -18,6 +18,36 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TransferTest {
     @Test
+    fun confirmedRemoteJobRequestsItsOriginalLinkAfterProcessLoss() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as FrameApp
+        app.startup.await()
+        val dao = app.db.catalog()
+        val id = UUID.randomUUID().toString()
+        val row = JobRow(id, com.frame.eclipse.data.SourceLinks.descriptor(
+            "https://media.example.org/owned.mp4?signature=fixture"
+        ), "Проверка восстановления", "MP4", 180, null, System.currentTimeMillis())
+        val activity = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            dao.enqueue(listOf(row))
+            activity.onActivity { TransferService.start(it) }
+            val state = withTimeout(60_000) {
+                dao.jobs().first { rows -> rows.any { it.id == id &&
+                    it.stage !in listOf(Stage.QUEUED, Stage.RESOLVING) } }.single { it.id == id }
+            }
+            assertEquals(state.problem, Stage.NEEDS_SOURCE, state.stage)
+            assertEquals(1, state.attempt)
+            assertEquals(0, state.retries)
+            assertEquals(0L, state.bytes)
+            assertNull(dao.find(id))
+            assertNull(dao.pending(id))
+        } finally {
+            activity.close()
+            app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
+        }
+        Unit
+    }
+
+    @Test
     fun localQueuePublishesOnlyVerifiedMp3AndPreservesSource() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as FrameApp
