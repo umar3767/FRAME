@@ -146,7 +146,15 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
         temp: File,
         source: String? = null,
         destination: String? = null,
-        attempt: Int? = null,
+    ): Media = publish(id, title, temp, source, destination, attempt = null)
+
+    internal suspend fun publish(
+        id: String,
+        title: String,
+        temp: File,
+        source: String? = null,
+        destination: String? = null,
+        attempt: Int?,
     ): Media =
         withContext(Dispatchers.IO) {
             publicationLock.withLock {

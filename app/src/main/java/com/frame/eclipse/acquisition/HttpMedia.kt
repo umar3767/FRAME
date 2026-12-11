@@ -97,6 +97,9 @@ internal constructor(
         }
         try {
             block(scoped)
+        } catch (e: IOException) {
+            owner.ensureActive()
+            throw e
         } finally {
             if (!owner.isActive) active.get()?.cancel()
             watcher.cancel()
