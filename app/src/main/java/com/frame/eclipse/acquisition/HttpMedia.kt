@@ -25,9 +25,11 @@ data class Source(
     val preview: ByteArray? = null,
 )
 
+internal class RangeRejected : IOException()
+
 class HttpMedia
 internal constructor(
-    private val context: android.content.Context,
+    internal val context: android.content.Context,
     private val calls: Call.Factory,
 ) {
     constructor(context: android.content.Context) : this(context, NetworkCalls(context.applicationContext as com.frame.eclipse.FrameApp))
@@ -54,6 +56,9 @@ internal constructor(
         internal fun responseBytes(response: Response): Long? =
             if (response.code == 206) partialContent(response)?.length
             else response.body?.contentLength()?.takeIf { it >= 0 }
+
+        internal fun representationLength(response: Response): Long? =
+            if (response.code == 206) partialContent(response)?.total else responseBytes(response)
 
         private fun validPartial(response: Response, range: String?): Boolean {
             val requested =
@@ -120,6 +125,7 @@ internal constructor(
                     val code = resp.code
                     val retryAt = Rules.retryAfter(resp.header("Retry-After"), System.currentTimeMillis())
                     resp.close()
+                    if (code == 416 && validator != null) throw RangeRejected()
                     if (code == 503 && retryAt != null)
                         throw SourceUnavailable(R.string.retry_later, context, retryAt)
                     when (code) {
@@ -137,6 +143,7 @@ internal constructor(
                 }
                 if (resp.code == 206 && !validPartial(resp, range)) {
                     resp.close()
+                    if (validator != null) throw RangeRejected()
                     throw IOException(context.getString(R.string.incomplete_file))
                 }
                 return resp

@@ -238,79 +238,34 @@ internal class TransferQueue(
                     if (transferNetwork != null && transferNetwork != connectivity.activeNetwork &&
                         Rules.url(source).host.lowercase() in Rules.youtubeHosts)
                         throw SourceUnavailable(R.string.extractor_route_unavailable, this)
-                    val urls = app.engine.streams(source, row.quality, row.silentVideo)
+                    val tracks = app.engine.transferTracks(source, row.quality, row.silentVideo)
                     transition(Stage.DOWNLOADING)
-                    var prior = 0L
+                    val transfer = TrackTransfer(dao, row)
                     val start = SystemClock.elapsedRealtime()
                     var reported = 0L
-                    urls.mapIndexed { index, url ->
-                        val temp = File(directory, "source-$index")
-                        val marker = File(directory, "range-validator")
-                        val validator =
-                            if (urls.size == 1 && temp.length() > 0 && marker.isFile)
-                                marker.readText()
-                            else null
-                        val offset = if (validator == null) 0L else temp.length()
-                        app.engine.http.cancellable(transferNetwork) { http ->
-                            http.open(url, if (offset > 0) "bytes=$offset-" else null, validator)
-                            .use { response ->
-                                if (
-                                    offset > 0 &&
-                                        (response.code != 206 ||
-                                            response
-                                                .header("Content-Range")
-                                                ?.startsWith("bytes $offset-") != true ||
-                                            response.header("ETag") != validator)
-                                ) {
-                                    marker.delete()
-                                    temp.delete()
-                                    error(getString(R.string.source_changed))
-                                }
-                                val body = requireNotNull(response.body)
-                                val bytes = HttpMedia.responseBytes(response)
-                                val etag =
-                                    response.header("ETag")?.takeIf {
-                                        it.startsWith('"') && it.length < 512
+                    var previousBytes = 0L
+                    var downloaded = 0L
+                    tracks.mapIndexed { index, track ->
+                        var receivedThisTrack = 0L
+                        val file = app.engine.http.cancellable(transferNetwork) { http ->
+                            transfer.fetch(http, track, index, directory) { position, total, received ->
+                                receivedThisTrack = received
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - reported >= 250 || position == total) {
+                                    if (app.prefs.values.first()[Preferences.wifi] == true && !wifi()) {
+                                        transition(Stage.WAITING_WIFI)
+                                        throw CancellationException()
                                     }
-                                val supports =
-                                    urls.size == 1 &&
-                                        etag != null &&
-                                        (response.code == 206 ||
-                                            response.header("Accept-Ranges").equals("bytes", true))
-                                if (supports) marker.writeText(requireNotNull(etag))
-                                else marker.delete()
-                                dao.canResume(id, attempt, supports)
-                                if (bytes != null && !Rules.roomFor(directory.usableSpace, bytes, 2))
-                                    throw StorageFull()
-                                body.byteStream().use { input ->
-                                    app.media.stream(input, temp, bytes, append = offset > 0) {
-                                        count ->
-                                        val now = SystemClock.elapsedRealtime()
-                                        if (now - reported >= 250) {
-                                            if (
-                                                app.prefs.values.first()[Preferences.wifi] ==
-                                                    true && !wifi()
-                                            ) {
-                                                transition(Stage.WAITING_WIFI)
-                                                throw CancellationException()
-                                            }
-                                            val speed =
-                                                (prior + count) * 1000 / maxOf(1, now - start)
-                                            dao.progress(
-                                                id,
-                                                attempt,
-                                                prior + offset + count,
-                                                if (urls.size == 1) bytes?.plus(offset) else null,
-                                                speed,
-                                            )
-                                            reported = now
-                                        }
-                                    }
+                                    val speed = ((downloaded + received).toDouble() * 1000 / maxOf(1, now - start)).toLong()
+                                    dao.progress(id, attempt, Math.addExact(previousBytes, position),
+                                        total.takeIf { tracks.size == 1 }, speed)
+                                    reported = now
                                 }
                             }
                         }
-                        prior += temp.length()
-                        temp
+                        downloaded = Math.addExact(downloaded, receivedThisTrack)
+                        previousBytes = Math.addExact(previousBytes, file.length())
+                        file
                     }
                 }
             val mp3 = row.kind == "MP3"

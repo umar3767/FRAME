@@ -255,4 +255,5 @@
   <string name="extractor_route_unavailable">Анализ этого источника доступен в основной сети устройства.</string>
   <string name="recover_local">Сохранить в медиатеке FRAME</string>
   <string name="recover_local_detail">Файл «%1$s» будет сохранён в памяти FRAME. В выбранной ранее папке могла остаться неполная копия.</string>
+  <string name="track_integrity_failed">Контрольная сумма файла не совпала с указанной источником. Повторите загрузку.</string>
 </resources>

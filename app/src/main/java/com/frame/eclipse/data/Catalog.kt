@@ -72,6 +72,13 @@ data class JobRow(
     @ColumnInfo(defaultValue = "0") val silentVideo: Boolean = false,
 )
 
+@Entity(tableName = "transfer_tracks", primaryKeys = ["jobId", "ordinal"],
+    foreignKeys = [ForeignKey(entity = JobRow::class, parentColumns = ["id"],
+        childColumns = ["jobId"], onDelete = ForeignKey.CASCADE)])
+data class TrackCheckpoint(val jobId: String, val ordinal: Int, val representation: String,
+    val endpointHash: String, val validator: String, val total: Long, val offset: Long,
+    val sha256: String? = null)
+
 @Entity(tableName = "pending_removals")
 data class PendingRemoval(@PrimaryKey val id: String, val fileName: String)
 
@@ -91,6 +98,26 @@ private const val TRANSFER_KIND_FILTER =
 
 @Dao
 interface Catalog {
+    @Query("SELECT * FROM transfer_tracks WHERE jobId=:id AND ordinal=:ordinal")
+    suspend fun track(id: String, ordinal: Int): TrackCheckpoint?
+
+    @Upsert suspend fun upsertTrack(record: TrackCheckpoint)
+
+    @Transaction
+    suspend fun saveTrack(record: TrackCheckpoint, attempt: Int): Boolean {
+        val owner = job(record.jobId) ?: return false
+        if (owner.attempt != attempt || owner.stage !in listOf(Stage.DOWNLOADING, Stage.PAUSED,
+                Stage.INTERRUPTED, Stage.WAITING_WIFI, Stage.WAITING_NETWORK, Stage.QUEUED)) return false
+        upsertTrack(record)
+        return true
+    }
+
+    @Query("DELETE FROM transfer_tracks WHERE jobId=:id AND ordinal=:ordinal")
+    suspend fun forgetTrack(id: String, ordinal: Int)
+
+    @Query("DELETE FROM transfer_tracks WHERE jobId=:id")
+    suspend fun forgetTracks(id: String)
+
     @Insert suspend fun prepareRemoval(removal: PendingRemoval)
 
     @Query("SELECT * FROM pending_removals") suspend fun pendingRemovals(): List<PendingRemoval>
@@ -304,10 +331,10 @@ interface Catalog {
 }
 
 @Database(
-    entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class],
-    version = 6,
+    entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class, TrackCheckpoint::class],
+    version = 7,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
-        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6)],
+        AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

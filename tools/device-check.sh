@@ -75,6 +75,11 @@ adb shell am instrument -w -r -e notClass com.frame.eclipse.AuthorizedSourceTest
 mkdir -p evidence/screens
 adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result
+if adb exec-out run-as "$pkg" cat files/frame-direct-timings.csv > evidence/direct-timings.csv; then
+    cat evidence/direct-timings.csv
+else
+    result=1
+fi
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
 python3 tools/check-device-results.py evidence/device-tests.txt tools/baseline-device-tests.txt tools/core-device-tests.txt || result=1
 for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do

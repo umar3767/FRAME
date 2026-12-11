@@ -276,20 +276,24 @@ class Engine(private val context: Context) {
         )
     }
 
-    suspend fun streams(url: String, height: Int?, silentVideo: Boolean = false): List<String> {
-        if (Rules.url(url).host.lowercase() !in Rules.youtubeHosts) return listOf(url)
+    suspend fun streams(url: String, height: Int?, silentVideo: Boolean = false): List<String> =
+        transferTracks(url, height, silentVideo).map { it.url }
+
+    internal suspend fun transferTracks(url: String, height: Int?, silentVideo: Boolean): List<TransferTrack> {
+        fun StreamFormat.track() = TransferTrack(this.url, listOf(id, extension, this.height, videoCodec, audioCodec).joinToString("/"))
+        if (Rules.url(url).host.lowercase() !in Rules.youtubeHosts) return listOf(TransferTrack(url, "direct"))
         val rows = metadata(url).formats
         val audio = StreamFormat.audio(rows, preferAac = height != null)
         if (height == null)
-            return listOf(requireNotNull(audio) { context.getString(R.string.no_audio_track) }.url)
+            return listOf(requireNotNull(audio) { context.getString(R.string.no_audio_track) }.track())
         val choice =
             StreamFormat.choices(rows).firstOrNull { it.height == height }
                 ?: throw SourceUnavailable(R.string.format_changed, context)
         val video = rows.first { it.id == choice.format }
-        if (video.hasAudio || (silentVideo && audio == null)) return listOf(video.url)
+        if (video.hasAudio || (silentVideo && audio == null)) return listOf(video.track())
         return listOf(
-            video.url,
-            requireNotNull(audio) { context.getString(R.string.no_audio_track) }.url,
+            video.track(),
+            requireNotNull(audio) { context.getString(R.string.no_audio_track) }.track(),
         )
     }
 

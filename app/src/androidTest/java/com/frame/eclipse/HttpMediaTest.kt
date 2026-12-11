@@ -4,6 +4,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.frame.eclipse.acquisition.HttpMedia
 import com.frame.eclipse.acquisition.SourceUnavailable
+import com.frame.eclipse.acquisition.TrackTransfer
+import com.frame.eclipse.acquisition.TransferTrack
+import com.frame.eclipse.data.*
 import java.io.IOException
 import kotlinx.coroutines.launch
 import okhttp3.*
@@ -57,6 +60,84 @@ class HttpMediaTest {
             assertEquals(bytes.size.toLong(), source.choices.single().bytes)
             assertTrue(source.audio)
             assertTrue(requireNotNull(source.duration) in 1900L..2100L)
+        }
+    }
+
+    @Test
+    fun resumeUsesSyncedOffsetAndRestartsReplacedRepresentation() = kotlinx.coroutines.runBlocking {
+        val ctx = instrumentation.targetContext
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val id = java.util.UUID.randomUUID().toString()
+        val directory = MediaRepository(ctx, db).staging(id)
+        val dao = db.catalog()
+        val old = "original representation".toByteArray()
+        val replacement = "a different representation".toByteArray()
+        val track = TransferTrack(url, "fixture")
+        try {
+            val job = JobRow(id, url, "Тест", "MP4", 180, null, 0)
+            dao.enqueue(listOf(job))
+            val row = requireNotNull(dao.claimNext())
+            dao.stage(id, row.attempt, Stage.DOWNLOADING)
+            val transfer = TrackTransfer(dao, row)
+            var count = 0
+            var replyFull = false
+            val server = adapter { req ->
+                count++
+                if (count == 1 || replyFull) {
+                    response(req, 200, if (replyFull) replacement else old)
+                        .header("ETag", if (replyFull) "\"new\"" else "\"first\"")
+                        .header("Accept-Ranges", "bytes").build()
+                } else {
+                    assertEquals("bytes=5-", req.header("Range"))
+                    assertEquals("\"first\"", req.header("If-Range"))
+                    response(req, 206, old.copyOfRange(5, old.size)).header("ETag", "\"first\"")
+                        .header("Content-Range", "bytes 5-${old.lastIndex}/${old.size}").build()
+                }
+            }
+            val file = transfer.fetch(server, track, 0, directory) { _, _, _ -> }
+            val saved = requireNotNull(dao.track(id, 0))
+            assertEquals(old.size.toLong(), saved.offset)
+            check(dao.saveTrack(saved.copy(offset = 5), row.attempt))
+            file.writeBytes(old.copyOfRange(0, 5) + "unconfirmed tail".toByteArray())
+            transfer.fetch(server, track, 0, directory) { _, _, _ -> }
+            assertArrayEquals(old, file.readBytes())
+            replyFull = true
+            transfer.fetch(server, track, 0, directory) { _, _, _ -> }
+            assertArrayEquals(replacement, file.readBytes())
+            assertEquals(3, count)
+            assertEquals(replacement.size.toLong(), dao.track(id, 0)?.offset)
+            assertFalse(dao.saveTrack(saved, row.attempt - 1))
+        } finally {
+            directory.deleteRecursively()
+            db.close()
+        }
+    }
+
+    @Test
+    fun incorrectSourceDigestInvalidatesTheTrackCheckpoint() = kotlinx.coroutines.runBlocking {
+        val ctx = instrumentation.targetContext
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val id = java.util.UUID.randomUUID().toString()
+        val directory = MediaRepository(ctx, db).staging(id)
+        val bytes = byteArrayOf(0, 4, 7, 9)
+        val match = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        val dao = db.catalog()
+        try {
+            dao.enqueue(listOf(JobRow(id, url, "Digest", "MP3", null, null, 1)))
+            val row = requireNotNull(dao.claimNext())
+            dao.stage(id, row.attempt, Stage.DOWNLOADING)
+            val transfer = TrackTransfer(dao, row)
+            suspend fun fetch(digest: ByteArray) = transfer.fetch(adapter { req ->
+                val value = java.util.Base64.getEncoder().encodeToString(digest)
+                response(req, 200, bytes).header("Repr-Digest", "sha-256=:$value:")
+                    .header("Accept-Ranges", "bytes").header("ETag", "\"immutable\"").build()
+            }, TransferTrack(url, "fixture"), 0, directory) { _, _, _ -> }
+            assertTrue(runCatching { fetch(ByteArray(32)) }.exceptionOrNull() is SourceUnavailable)
+            assertNull(dao.track(id, 0))
+            assertArrayEquals(bytes, fetch(match).readBytes())
+        } finally {
+            directory.deleteRecursively()
+            db.close()
         }
     }
 

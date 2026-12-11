@@ -303,6 +303,7 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
             if (dao.job(id)?.stage != Stage.CANCELLED) return@withLock
             val entry = dao.pending(id)
             if (entry != null) discard(entry) else clearStaging(id)
+            dao.forgetTracks(id)
         }
     }
 
@@ -435,6 +436,7 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
             db.withTransaction {
                 if (dao.job(item.id) != null) check(dao.complete(item.id) == 1)
                 if (dao.find(item.id) == null) dao.add(published)
+                dao.forgetTracks(item.id)
                 dao.indexed(item.id)
             }
         }

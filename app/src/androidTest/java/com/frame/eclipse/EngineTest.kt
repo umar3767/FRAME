@@ -38,6 +38,49 @@ class EngineTest {
     }
 
     @Test
+    fun compareTenPairedRemuxAndDirectSaveRunsOnTheSameFixture() = runBlocking {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = inst.targetContext.applicationContext as FrameApp
+        val dir = app.media.staging(java.util.UUID.randomUUID().toString())
+        val report = File(app.filesDir, "frame-direct-timings.csv")
+        val raw = mutableListOf("pair,order,operation,elapsed_ns,frame_process_pss_kib")
+        val durations = linkedMapOf("remux" to mutableListOf<Long>(), "direct" to mutableListOf<Long>())
+        try {
+            val fixture = inst.context.assets.open("owned.mp4").use { it.readBytes() }
+            val input = File(dir, "source-0").apply { writeBytes(fixture) }
+            val output = File(dir, "rendered.mp4")
+            repeat(10) { pair ->
+                val order = if (pair % 2 == 0) listOf("remux", "direct") else listOf("direct", "remux")
+                for ((index, path) in order.withIndex()) {
+                    val start = android.os.SystemClock.elapsedRealtimeNanos()
+                    if (path == "direct") {
+                        val result = app.engine.prepareStaged(listOf(input), output, false, 180, false)
+                        assertEquals(input, result.file)
+                        app.engine.verifyPrepared(result, false, 180, 2000, false)
+                    } else {
+                        app.engine.convert(listOf(input), output, false)
+                        app.engine.verify(output, false, 180, 2000, false)
+                    }
+                    val duration = android.os.SystemClock.elapsedRealtimeNanos() - start
+                    durations.getValue(path).add(duration)
+                    raw += "$pair,$index,$path,$duration,${android.os.Debug.getPss()}"
+                    if (output.exists()) check(output.delete())
+                }
+            }
+            assertArrayEquals(fixture, input.readBytes())
+            report.writeText(raw.joinToString("\n", postfix = "\n"))
+            durations.forEach { (path, samples) ->
+                val ordered = samples.sorted()
+                android.util.Log.i("FrameEngineTest", "$path owned.mp4 debug n=10 " +
+                    "p50_ns=${ordered[4]} p95_ns=${ordered[9]}")
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun packagedRuntimeRemuxesVideoAndEncodesAudio() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as FrameApp
