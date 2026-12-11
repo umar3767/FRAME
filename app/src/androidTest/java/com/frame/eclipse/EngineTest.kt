@@ -11,6 +11,33 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class EngineTest {
     @Test
+    fun verifiedDirectSaveKeepsExactStagedBytesAndRejectsWrongQuality() = runBlocking {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val app = inst.targetContext.applicationContext as FrameApp
+        val dir = app.media.staging(java.util.UUID.randomUUID().toString())
+        try {
+            for ((asset, audio) in listOf("owned.mp4" to false, "tone.mp3" to true)) {
+                val bytes = inst.context.assets.open(asset).use { it.readBytes() }
+                // Deliberately extensionless, as received by the transfer queue.
+                val track = File(dir, "source-0").apply { writeBytes(bytes) }
+                val output = File(dir, if (audio) "result.mp3" else "result.mp4")
+                val height = if (audio) null else 180
+                val result = app.engine.prepareStaged(listOf(track), output, audio, height, false)
+                assertEquals(track, result.file)
+                assertFalse(output.exists())
+                app.engine.verifyPrepared(result, audio, height, null, false)
+                assertArrayEquals(bytes, result.file.readBytes())
+                if (!audio) assertTrue(runCatching {
+                    app.engine.verifyPrepared(result, false, 720, null, false)
+                }.isFailure)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun packagedRuntimeRemuxesVideoAndEncodesAudio() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext.applicationContext as FrameApp

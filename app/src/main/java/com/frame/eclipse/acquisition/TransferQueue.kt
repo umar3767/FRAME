@@ -316,12 +316,13 @@ internal class TransferQueue(
             val mp3 = row.kind == "MP3"
             val output = File(directory, if (mp3) "result.mp3" else "result.mp4")
             transition(Stage.PROCESSING)
-            if (local) app.media.readMedia(row.source.removePrefix("media:")) {
+            val prepared = if (local) app.media.readMedia(row.source.removePrefix("media:")) {
                 app.engine.convert(inputs, output, mp3, row.silentVideo)
-            } else app.engine.convert(inputs, output, mp3, row.silentVideo)
+                Engine.PreparedMedia(output)
+            } else app.engine.prepareStaged(inputs, output, mp3, row.quality, row.silentVideo)
             transition(Stage.VERIFYING)
-            app.engine.verify(output, mp3, row.quality, row.expectedDurationMs, row.silentVideo)
-            app.media.publish(id, row.title, output, destination = row.destination, attempt = attempt)
+            app.engine.verifyPrepared(prepared, mp3, row.quality, row.expectedDurationMs, row.silentVideo)
+            app.media.publish(id, row.title, prepared.file, destination = row.destination, attempt = attempt)
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException)
                 dao.stage(id, attempt, Stage.FAILED, getString(R.string.timeout))

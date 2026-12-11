@@ -293,19 +293,61 @@ class Engine(private val context: Context) {
         )
     }
 
+    internal data class PreparedMedia(val file: File, val inspection: JSONObject? = null)
+
+    /** Only job-owned inputs may become the publication source. Local library inputs use convert. */
+    internal suspend fun prepareStaged(inputs: List<File>, output: File, mp3: Boolean,
+        height: Int?, silentVideo: Boolean): PreparedMedia {
+        require(inputs.isNotEmpty() && inputs.all {
+            it.parentFile == output.parentFile && java.nio.file.Files.isRegularFile(
+                it.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        })
+        val inspection = if (inputs.size == 1) probe(inputs.single()) else null
+        if (inspection != null && matchesDirectOutput(inspection, mp3, height, silentVideo))
+            return PreparedMedia(inputs.single(), inspection)
+        render(inputs, output, mp3, silentVideo, inspection)
+        return PreparedMedia(output)
+    }
+
+    private fun matchesDirectOutput(info: JSONObject, mp3: Boolean, height: Int?, silentVideo: Boolean): Boolean {
+        val format = info.getJSONObject("format")
+        val streams = info.getJSONArray("streams")
+        val tracks = (0 until streams.length()).map { streams.getJSONObject(it) }
+        val audio = tracks.filter { it.optString("codec_type") == "audio" }
+        if (mp3) return format.optString("format_name") == "mp3" &&
+            audio.singleOrNull()?.optString("codec_name") == "mp3" && tracks.all {
+                it.optString("codec_type") == "audio" ||
+                    it.optJSONObject("disposition")?.optInt("attached_pic") == 1
+            }
+        // libavformat shares a demuxer across MOV, MP4, M4A and 3GP. Check the actual brand too.
+        val brand = format.optJSONObject("tags")?.optString("major_brand")
+        if (brand !in setOf("isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1"))
+            return false
+        val video = tracks.singleOrNull { it.optString("codec_type") == "video" } ?: return false
+        return "mp4" in format.optString("format_name").split(',') &&
+            tracks.size == audio.size + 1 && video.optString("codec_name") == "h264" &&
+            (height == null || video.optInt("height") == height) &&
+            (audio.singleOrNull()?.optString("codec_name") == "aac" || (silentVideo && audio.isEmpty()))
+    }
+
     suspend fun convert(
         inputs: List<File>,
         output: File,
         mp3: Boolean,
         silentVideo: Boolean = false,
     ) {
+        render(inputs, output, mp3, silentVideo, null)
+    }
+
+    private suspend fun render(inputs: List<File>, output: File, mp3: Boolean,
+        silentVideo: Boolean, inspection: JSONObject?) {
         val args = mutableListOf("-nostdin", "-v", "error", "-y")
         for (file in inputs) args +=
             listOf("-protocol_whitelist", "file,pipe", "-i", file.absolutePath)
         if (mp3)
             args += listOf("-map", "0:a:0", "-vn", "-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3")
         else {
-            val tracks = probe(inputs.last()).getJSONArray("streams")
+            val tracks = (inspection ?: probe(inputs.last())).getJSONArray("streams")
             val audioTrack =
                 (0 until tracks.length())
                     .map { tracks.getJSONObject(it) }
@@ -356,7 +398,13 @@ class Engine(private val context: Context) {
         expectedDurationMs: Long? = null,
         silentVideo: Boolean = false,
     ) {
-        val result = probe(file)
+        verifyPrepared(PreparedMedia(file), mp3, height, expectedDurationMs, silentVideo)
+    }
+
+    internal suspend fun verifyPrepared(media: PreparedMedia, mp3: Boolean, height: Int?,
+        expectedDurationMs: Long?, silentVideo: Boolean) {
+        val file = media.file
+        val result = media.inspection ?: probe(file)
         val format = result.getJSONObject("format")
         val tracks =
             result.getJSONArray("streams").let { a ->
