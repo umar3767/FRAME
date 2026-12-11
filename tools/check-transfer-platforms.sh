@@ -19,13 +19,16 @@ run_platform() (
     export ANDROID_SERIAL=emulator-5580
     cleanup() {
         if [[ -n "$pid" ]]; then
-            adb emu kill >/dev/null 2>&1 || true
-            kill "$pid" 2>/dev/null || true
+            echo "Shutting down emulator API $api (pid $pid)"
+            timeout -k 2 8 adb emu kill >/dev/null 2>&1 || true
+            if ! timeout 20 tail --pid="$pid" -f /dev/null; then
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
             wait "$pid" 2>/dev/null || true
         fi
-        "$avdmanager" delete avd --name "$name" >/dev/null 2>&1 || true
+        timeout -k 5 60 "$avdmanager" delete avd --name "$name" >/dev/null 2>&1 || true
         if [[ "$installed_here" == true ]]; then
-            "$sdkmanager" --uninstall "$pkg" >/dev/null || true
+            timeout -k 5 120 "$sdkmanager" --uninstall "$pkg" >/dev/null || true
         fi
     }
     trap cleanup EXIT
@@ -34,10 +37,29 @@ run_platform() (
         "$sdkmanager" "$pkg"
     fi
     "$avdmanager" create avd --name "$name" --package "$pkg" --device pixel_2 <<< no
-    "$emulator" -avd "$name" -port 5580 -no-window -no-snapshot -noaudio -no-boot-anim \
-        -gpu swiftshader_indirect -cores 2 -memory 2048 -partition-size 2048 > "$report/emulator.log" 2>&1 &
-    pid=$!
-    timeout 480 bash -c 'until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do sleep 3; done'
+    booted=false
+    for boot in 1 2; do
+        echo "Starting API $api, boot $boot"
+        "$emulator" -avd "$name" -port 5580 -no-window -no-snapshot -noaudio -no-boot-anim \
+            -gpu swiftshader_indirect -cores 2 -memory 2048 -partition-size 2048 > "$report/emulator-$boot.log" 2>&1 &
+        pid=$!
+        deadline=$((SECONDS + 480))
+        while (( SECONDS < deadline )) && kill -0 "$pid" 2>/dev/null; do
+            if [[ $(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then
+                booted=true
+                break
+            fi
+            sleep 3
+        done
+        if [[ "$booted" == true ]]; then break; fi
+        echo "::warning::API $api did not reach boot completion (boot $boot)"
+        tail -n 40 "$report/emulator-$boot.log"
+        df -h "$ANDROID_AVD_HOME"
+        kill -KILL "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        pid=""
+    done
+    [[ "$booted" == true ]]
     adb shell input keyevent KEYCODE_WAKEUP
     adb shell wm dismiss-keyguard
     adb shell getprop ro.build.fingerprint > "$report/fingerprint.txt"

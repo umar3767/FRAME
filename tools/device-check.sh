@@ -20,6 +20,32 @@ trap collect EXIT
 adb shell getprop ro.build.fingerprint > evidence/fingerprint.txt
 adb shell dumpsys display > evidence/display.txt
 sha256sum apks/*.apk > evidence/installed-sha256.txt
+# Let HOME finish its first launch and configuration changes before measuring FRAME.
+adb shell wm density 320
+adb shell wm size 786x1704
+adb shell cmd uimode night yes
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+launcher=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
+  -c android.intent.category.HOME | tr -d '\r' | tail -1)
+[[ "$launcher" == */* ]]
+launcher_package=${launcher%%/*}
+timeout 60 adb shell am start -W -n "$launcher" -a android.intent.action.MAIN -c android.intent.category.HOME
+for ((tick=0; tick<60; tick++)); do
+  focus=$(adb shell dumpsys window | grep 'mCurrentFocus=' || true)
+  if [[ "$focus" == *"Application Not Responding: $launcher_package}"* ]]; then
+    echo "::warning::First-boot HOME stopped responding before FRAME installation"
+    adb shell dumpsys activity lastanr | head -c 8192 > evidence/launcher-anr.txt || true
+    if [[ ${restarted_home:-false} == true ]]; then exit 1; fi
+    restarted_home=true
+    adb shell am force-stop "$launcher_package"
+    timeout 60 adb shell am start -W -n "$launcher" -a android.intent.action.MAIN -c android.intent.category.HOME
+  elif [[ "$focus" == *" $launcher_package/"* ]]; then
+    break
+  fi
+  sleep 1
+done
+[[ "$focus" == *" $launcher_package/"* ]]
 adb install apks/previous.apk
 adb install apks/app-debug-androidTest.apk
 upgrade_test() {
@@ -30,9 +56,6 @@ upgrade_result=0
 upgrade_test preparePreviousInstall || upgrade_result=1
 adb install -r apks/app-debug.apk
 upgrade_test verifyUpdatedInstall || upgrade_result=1
-adb shell wm density 320
-adb shell wm size 786x1704
-adb shell cmd uimode night yes
 # Disposable emulator only: avoid timeout/lock between test cases, without
 # disabling explicit sleep/wake and background lifecycle tests.
 adb shell settings put system screen_off_timeout 1800000

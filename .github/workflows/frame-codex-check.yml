@@ -95,7 +95,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disk-size: 2048M
-          cores: 4
+          cores: 2
           ram-size: 3072M
           emulator-boot-timeout: 900
           emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim -partition-size 2048
