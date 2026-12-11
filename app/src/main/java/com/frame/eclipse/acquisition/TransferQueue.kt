@@ -34,6 +34,7 @@ internal class TransferQueue(
     private var currentId: String? = null
     private var currentAttempt = 0
     private var generation = 0
+    private var rescheduleOnStop: Boolean? = null
     private var initialized = false
     private var initializedWifi = false
     private val connectivity
@@ -138,7 +139,7 @@ internal class TransferQueue(
                 while (isActive) {
                     val lastStart = generation
                     val ran = app.transferWriter.withLock {
-                        val row = dao.claimNext(kind) ?: return@withLock false
+                        val row = withContext(NonCancellable) { dao.claimNext(kind) } ?: return@withLock false
                         currentId = row.id
                         currentAttempt = row.attempt
                         val worker = launch(Dispatchers.IO) { execute(row) }
@@ -146,7 +147,13 @@ internal class TransferQueue(
                         try {
                             worker.join()
                         } finally {
-                            withContext(NonCancellable) { worker.cancelAndJoin() }
+                            withContext(NonCancellable) {
+                                worker.cancelAndJoin()
+                                rescheduleOnStop?.let { retry ->
+                                    if (dao.interruptAttempt(row.id, row.attempt) == 1 && retry)
+                                        dao.resumeAfterSystemStop(row.id, row.attempt)
+                                }
+                            }
                             current = null
                             currentId = null
                         }
@@ -192,7 +199,6 @@ internal class TransferQueue(
     private suspend fun execute(row: JobRow) {
         val id = row.id
         val attempt = row.attempt
-        val directory = app.media.staging(id)
         val local = row.source.startsWith("media:")
         suspend fun transition(stage: Stage) {
             if (dao.stage(id, attempt, stage) != 1) throw CancellationException()
@@ -214,6 +220,7 @@ internal class TransferQueue(
                 transition(Stage.WAITING_WIFI)
                 return
             }
+            val directory = app.media.staging(id)
             withContext(Dispatchers.Main.immediate) { show(notification(row.title, row)) }
             val inputs =
                 if (local) {
@@ -382,11 +389,12 @@ internal class TransferQueue(
     }
 
     fun close(reschedule: Boolean = false) {
+        if (rescheduleOnStop != null) return
+        rescheduleOnStop = reschedule
         if (initializedWifi) {
             connectivity.unregisterNetworkCallback(wifiCallback)
             initializedWifi = false
         }
-        currentId?.let { app.interruptTransfer(it, currentAttempt, reschedule) }
         scope.cancel()
     }
 }

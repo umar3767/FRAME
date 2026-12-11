@@ -142,8 +142,8 @@ fun PreferencesScreen(
                         Switch(state[Preferences.wifi] ?: false, {
                             scope.launch {
                                 app.prefs.set(Preferences.wifi, it)
-                                if (!it && app.db.catalog().wakeWifi() > 0)
-                                    com.frame.eclipse.acquisition.TransferService.start(context)
+                                if (!it) app.db.catalog().wakeWifi()
+                                app.transfers.request(null, null, policyChanged = true)
                             }
                         })
                     }

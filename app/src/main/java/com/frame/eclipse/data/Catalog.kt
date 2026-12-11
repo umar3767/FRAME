@@ -294,6 +294,9 @@ interface Catalog {
         " AND stage IN ('QUEUED','WAITING_WIFI','WAITING_NETWORK')")
     suspend fun interruptQueued(kind: TransferKind, reason: String)
 
+    @Query("UPDATE jobs SET stage=:waiting WHERE source NOT LIKE 'media:%' AND stage IN ('QUEUED','WAITING_NETWORK','WAITING_WIFI') AND stage != :waiting")
+    suspend fun waitForRoute(waiting: Stage)
+
     @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_WIFI'") suspend fun wakeWifi(): Int
 
     @Query("UPDATE jobs SET stage='QUEUED' WHERE stage='WAITING_NETWORK'")

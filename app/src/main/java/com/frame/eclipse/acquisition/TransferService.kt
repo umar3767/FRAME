@@ -4,6 +4,9 @@ import android.app.*
 import android.app.job.*
 import android.content.*
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.IBinder
 import androidx.annotation.RequiresApi
@@ -12,6 +15,7 @@ import com.frame.eclipse.FrameApp
 import com.frame.eclipse.R
 import com.frame.eclipse.data.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 internal class TransferControl(private val app: FrameApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -20,7 +24,7 @@ internal class TransferControl(private val app: FrameApp) {
     fun attach(kind: TransferKind, queue: TransferQueue) { sessions[kind] = queue }
     fun detach(kind: TransferKind, queue: TransferQueue) { sessions.remove(kind, queue) }
 
-    fun request(cancel: JobRow?, pause: JobRow?) {
+    fun request(cancel: JobRow?, pause: JobRow?, policyChanged: Boolean = false) {
         scope.launch {
             app.startup.await()
             if (cancel != null) { command(cancel.id, cancel.attempt, true); return@launch }
@@ -28,11 +32,13 @@ internal class TransferControl(private val app: FrameApp) {
             val kinds = if (Build.VERSION.SDK_INT >= 34) listOf(TransferKind.LOCAL, TransferKind.REMOTE)
                 else listOf(TransferKind.ALL)
             for (kind in kinds) {
-                if (!app.db.catalog().needsScheduler(kind)) continue
                 val session = sessions[kind]
-                if (session != null) { session.wake(); continue }
+                if (session == null && !app.db.catalog().needsScheduler(kind)) continue
                 try {
-                    if (kind == TransferKind.REMOTE && Build.VERSION.SDK_INT >= 34) scheduleRemote()
+                    if (kind == TransferKind.REMOTE && Build.VERSION.SDK_INT >= 34) {
+                        if (session == null || policyChanged) scheduleRemote(session)
+                        else session.wake()
+                    } else if (session != null) session.wake()
                     else ContextCompat.startForegroundService(app, Intent(app, TransferService::class.java))
                 } catch (e: RuntimeException) {
                     if (e is CancellationException) throw e
@@ -43,13 +49,32 @@ internal class TransferControl(private val app: FrameApp) {
     }
 
     @RequiresApi(34)
-    private fun scheduleRemote() {
+    private suspend fun scheduleRemote(active: TransferQueue?) {
+        val wifiOnly = app.prefs.values.first()[Preferences.wifi] == true
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        val waiting = when {
+            wifiOnly && !caps.permitsWifiTransfer() -> Stage.WAITING_WIFI
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true -> Stage.WAITING_NETWORK
+            else -> null
+        }
+        if (waiting != null) app.db.catalog().waitForRoute(waiting)
+        val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (wifiOnly) network.addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        else network.removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
         val scheduler = app.getSystemService(JobScheduler::class.java)
         val job = JobInfo.Builder(5601, ComponentName(app, RemoteTransferService::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetwork(network.build())
             .setUserInitiated(true)
             .build()
+        if (scheduler.getPendingJob(job.id)?.requiredNetwork == job.requiredNetwork) {
+            active?.wake()
+            return
+        }
         check(scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS)
+        // Replacing a running request hands its claim to the newly constrained job.
+        active?.close(reschedule = true)
     }
 
     suspend fun command(id: String, attempt: Int, cancel: Boolean) {

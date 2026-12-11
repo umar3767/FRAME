@@ -322,6 +322,30 @@ class CatalogTest {
     }
 
     @Test
+    fun missingRouteWaitsWithoutSpendingAnAttemptOrChangingLocalWork() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val remote = JobRow("remote", "https://example.org/a", "Сеть", "MP3", null, null, 1,
+                retries = 1, retryAt = 3000)
+            val local = remote.copy(id = "local", source = "media:file")
+            val paused = remote.copy(id = "paused", stage = Stage.PAUSED)
+            dao.enqueue(listOf(remote, local, paused))
+            dao.waitForRoute(Stage.WAITING_NETWORK)
+            dao.waitForRoute(Stage.WAITING_WIFI)
+            assertEquals(remote.copy(stage = Stage.WAITING_WIFI), dao.job(remote.id))
+            assertEquals(local, dao.job(local.id))
+            assertEquals(paused, dao.job(paused.id))
+            assertNull(dao.claimNext(TransferKind.REMOTE))
+            assertEquals(1, dao.wakeWifi())
+            assertEquals(remote, dao.job(remote.id))
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun schedulerClaimsOnlyItsOwnKindOfWork() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
