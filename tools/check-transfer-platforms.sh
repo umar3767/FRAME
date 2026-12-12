@@ -50,7 +50,7 @@ run_platform() (
     for boot in 1 2; do
         echo "Starting API $api, boot $boot"
         "$emulator" -avd "$name" -port 5580 -no-window -no-snapshot -noaudio -no-boot-anim \
-            -gpu swiftshader_indirect -cores 2 -memory 2048 -partition-size 2048 > "$report/emulator-$boot.log" 2>&1 &
+            -gpu swiftshader -feature -Vulkan -cores 2 -memory 2048 -partition-size 2048 > "$report/emulator-$boot.log" 2>&1 &
         pid=$!
         deadline=$((SECONDS + 480))
         while (( SECONDS < deadline )) && kill -0 "$pid" 2>/dev/null; do
@@ -69,21 +69,21 @@ run_platform() (
         pid=""
     done
     [[ "$booted" == true ]]
-    adb shell input keyevent KEYCODE_WAKEUP
-    adb shell wm dismiss-keyguard
-    adb shell getprop ro.build.fingerprint > "$report/fingerprint.txt"
-    [[ $(adb shell getprop ro.build.version.sdk | tr -d '\r') == "$api" ]]
-    adb install apks/app-debug.apk
-    adb install apks/app-debug-androidTest.apk
+    timeout -k 5 45 adb shell input keyevent KEYCODE_WAKEUP
+    timeout -k 5 45 adb shell wm dismiss-keyguard
+    timeout -k 5 45 adb shell getprop ro.build.fingerprint > "$report/fingerprint.txt"
+    [[ $(timeout -k 5 30 adb shell getprop ro.build.version.sdk | tr -d '\r') == "$api" ]]
+    timeout -k 5 120 adb install apks/app-debug.apk
+    timeout -k 5 120 adb install apks/app-debug-androidTest.apk
     if (( api >= 33 )); then
-        adb shell pm revoke com.frame.eclipse.preview android.permission.POST_NOTIFICATIONS
-        adb shell dumpsys package com.frame.eclipse.preview > "$report/package.txt"
+        timeout -k 5 45 adb shell pm revoke com.frame.eclipse.preview android.permission.POST_NOTIFICATIONS
+        timeout -k 5 45 adb shell dumpsys package com.frame.eclipse.preview > "$report/package.txt"
         grep -F 'android.permission.POST_NOTIFICATIONS: granted=false' "$report/package.txt"
     fi
     local class=com.frame.eclipse.TransferTest
     local methods=(localQueuePublishesOnlyVerifiedMp3AndPreservesSource confirmedRemoteJobRequestsItsOriginalLinkAfterProcessLoss)
     printf "$class#%s\n" "${methods[@]}" > "$report/expected.txt"
-    timeout 300 adb shell am instrument -w -r -e class "$class" \
+    timeout -k 5 300 adb shell am instrument -w -r -e class "$class" \
         com.frame.eclipse.preview.test/androidx.test.runner.AndroidJUnitRunner > "$report/instrumentation.txt"
     python3 tools/check-device-results.py "$report/instrumentation.txt" "$report/expected.txt"
 )

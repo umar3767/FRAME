@@ -146,6 +146,8 @@ class MainActivity : ComponentActivity() {
         var exportId by rememberSaveable { mutableStateOf<String?>(null) }
         var controller by remember { mutableStateOf<MediaController?>(null) }
         var audioId by remember { mutableStateOf<String?>(null) }
+        var miniHidden by rememberSaveable { mutableStateOf(false) }
+        var audioHasNext by remember { mutableStateOf(false) }
         var audioWantsPlayback by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val snack = remember { SnackbarHostState() }
@@ -206,6 +208,7 @@ class MainActivity : ComponentActivity() {
                     override fun onEvents(player: Player, events: Player.Events) {
                         audioId = player.currentMediaItem?.mediaId
                         audioWantsPlayback = player.playWhenReady
+                        audioHasNext = player.hasNextMediaItem()
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
@@ -221,6 +224,7 @@ class MainActivity : ComponentActivity() {
                                 c.addListener(listener)
                                 audioId = c.currentMediaItem?.mediaId
                                 audioWantsPlayback = c.playWhenReady
+                                audioHasNext = c.hasNextMediaItem()
                             }
                             .onFailure { notify(getString(R.string.audio_disconnected)) }
                 },
@@ -272,6 +276,7 @@ class MainActivity : ComponentActivity() {
                 )
                 c.prepare()
             }
+            miniHidden = false
             c.play()
             audioId = item.id
             route = "audio"
@@ -341,6 +346,12 @@ class MainActivity : ComponentActivity() {
         }
         val holder = rememberSaveableStateHolder()
         val returnRoute = rememberSaveable { mutableStateOf("") }
+        fun openCurrentAudio() {
+            returnRoute.value = route
+            miniHidden = false
+            route = "audio"
+        }
+        val reopenAudio = if (miniHidden && audio != null) ::openCurrentAudio else null
         fun close() {
             if (route == "audio" || route == "video") {
                 route = returnRoute.value
@@ -418,6 +429,7 @@ class MainActivity : ComponentActivity() {
                                         { import.launch(arrayOf("video/*", "audio/*")) },
                                         {},
                                         { deleted = ArrayList(it.map { m -> m.id }) },
+                                        currentAudio = reopenAudio,
                                     )
                                 "video" ->
                                     if (video != null)
@@ -480,6 +492,7 @@ class MainActivity : ComponentActivity() {
                                                             deleted =
                                                                 ArrayList(it.map { m -> m.id })
                                                         },
+                                                        currentAudio = reopenAudio,
                                                     )
                                                 else ->
                                                     Downloads(
@@ -526,55 +539,18 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         if (route !in listOf("audio", "video")) {
-                            if (audio != null && (route.isEmpty() || route == "history"))
-                                Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter)
-                                    .frameSurface()) {
-                                val miniPosition by produceState(0L, audio.id, controller) {
-                                    while (true) {
-                                        value = controller?.currentPosition ?: 0L
-                                        delay(250)
-                                    }
+                            if (audio != null && !miniHidden && route in listOf("", "history", "settings")) {
+                                val miniPosition by produceState(0L, audio.id, controller, audioWantsPlayback) {
+                                    do {
+                                        value = controller?.currentPosition ?: 0
+                                        if (audioWantsPlayback) delay(250)
+                                    } while (audioWantsPlayback)
                                 }
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 70.dp).padding(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    // Expansion and transport actions are separate accessibility nodes.
-                                    Row(
-                                        Modifier.weight(1f).heightIn(min = 56.dp)
-                                            .framePressable {
-                                                returnRoute.value = route
-                                                route = "audio"
-                                            },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Art(audio, Modifier.size(56.dp))
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Label(audio.title, 14)
-                                            Label(time(miniPosition) + " / " + time(audio.duration), 12, true)
-                                        }
-                                    }
-                                    Action(
-                                        if (audioWantsPlayback) Icons.Outlined.Pause
-                                        else Icons.Outlined.PlayArrow,
-                                        getString(
-                                            if (audioWantsPlayback) R.string.pause_playback else R.string.play
-                                        ),
-                                    ) {
-                                        controller?.let {
-                                            if (it.playWhenReady) it.pause() else it.play()
-                                        }
-                                    }
-                                    Action(Icons.Outlined.Close, getString(R.string.close_audio)) {
-                                        controller?.stop()
-                                        controller?.clearMediaItems()
-                                        audioId = null
-                                    }
-                                }
-                                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(2.dp)) {
-                                    Box(Modifier.fillMaxWidth((miniPosition.toFloat() / audio.duration.coerceAtLeast(1)).coerceIn(0f, 1f)).fillMaxHeight().background(com.frame.eclipse.ui.Frame.colors.clay))
-                                }
+                                MiniAudio(audio, audioWantsPlayback, miniPosition, audioHasNext,
+                                    expand = ::openCurrentAudio, hide = { miniHidden = true },
+                                    toggle = { controller?.let { if (it.playWhenReady) it.pause() else it.play() } },
+                                    next = { controller?.takeIf { it.hasNextMediaItem() }?.seekToNextMediaItem() },
+                                    stop = { controller?.stop(); controller?.clearMediaItems(); audioId = null })
                             }
                             if (route.isEmpty() || route == "history") {
                                 PlatinumNavigation(if (route == "history") 1 else tab) { index ->

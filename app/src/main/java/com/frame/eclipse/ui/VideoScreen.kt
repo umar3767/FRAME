@@ -105,14 +105,21 @@ fun VideoScreen(
         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
             power.isInteractive && !keyguard.isKeyguardLocked
 
+    var pauseAnchor by remember(player) { mutableStateOf<Long?>(null) }
     fun pauseVideo() {
         firstPlay = false
+        val anchor = pauseAnchor ?: player.currentPosition
+        val freeze = pauseAnchor == null && player.currentMediaItem != null
+        if (freeze) pauseAnchor = anchor
         player.pause()
+        // Flush queued renderer time once. ON_PAUSE, screen-off and ON_STOP
+        // can arrive separately and must all persist the same playhead.
+        if (freeze) player.seekTo(anchor)
         wantsPlayback = false
         playing = false
         visible = true
         if (player.currentMediaItem != null) {
-            restored = player.currentPosition
+            restored = anchor
             position = restored
             app.savePosition(item.id, restored)
         }
@@ -120,6 +127,7 @@ fun VideoScreen(
 
     fun requestPlay() {
         if (canPlayVideo()) {
+            pauseAnchor = null
             player.play()
             wantsPlayback = player.playWhenReady
         } else pauseVideo()
@@ -152,7 +160,7 @@ fun VideoScreen(
         while (isActive) {
             // Backup guard if a screen-off broadcast is delayed or a lifecycle event is missed.
             if (player.playWhenReady && !canPlayVideo()) pauseVideo()
-            position = player.currentPosition
+            position = pauseAnchor ?: player.currentPosition
             restored = position
             playing = player.isPlaying
             wantsPlayback = player.playWhenReady
@@ -244,7 +252,9 @@ fun VideoScreen(
         }
     }
     fun seek(ms: Long) {
-        player.seekTo(ms.coerceIn(0, item.duration))
+        val target = ms.coerceIn(0, item.duration)
+        if (pauseAnchor != null) pauseAnchor = target
+        player.seekTo(target)
         position = player.currentPosition
         gestureEpoch++
     }

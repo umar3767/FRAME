@@ -174,6 +174,7 @@ fun Library(
     import: () -> Unit,
     openHistory: () -> Unit,
     delete: (List<Media>) -> Unit,
+    currentAudio: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val searchFocus = remember { FocusRequester() }
@@ -247,6 +248,10 @@ fun Library(
                     if (menu) EclipseSheet(onDismiss = { menu = false }) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).verticalScroll(rememberScrollState())) {
                         Text(context.getString(R.string.library_options), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = FrameSpace.lg))
+                        if (currentAudio != null) TextButton(onClick = { menu = false; currentAudio() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text(context.getString(R.string.current_audio))
+                        }
                         listOf(
                                 context.getString(R.string.import_action),
                                 context.getString(R.string.favorites),
@@ -279,7 +284,7 @@ fun Library(
                 }
             }
         }
-        if (!history) {
+        run {
             OutlinedTextField(value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
                 shape = FrameShapes.pill, singleLine = true,

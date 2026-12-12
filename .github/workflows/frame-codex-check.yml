@@ -24,7 +24,7 @@ jobs:
       actions: read
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 130
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -99,9 +99,9 @@ jobs:
           cores: 2
           ram-size: 3072M
           emulator-boot-timeout: 900
-          emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader_indirect -no-boot-anim -partition-size 2048
+          emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader -feature -Vulkan -no-boot-anim -partition-size 2048
           disable-animations: false
-          script: bash tools/device-check.sh
+          script: timeout -k 15 115m bash tools/device-check.sh
       - name: Check transfer scheduler on Android 26, 31, 33 and 34
         if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
         env:

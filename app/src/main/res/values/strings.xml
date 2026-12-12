@@ -268,4 +268,8 @@
   <string name="completed_count">Файлов готово: %1$d</string>
   <string name="download_finished">Загрузка завершена</string>
   <string name="completion_sound">Звук завершения</string>
+  <string name="open_audio_player">Открыть аудиоплеер</string>
+  <string name="hide_mini">Скрыть мини-плеер</string>
+  <string name="current_audio">Текущая композиция</string>
+  <string name="playing_now">Воспроизводится</string>
 </resources>
