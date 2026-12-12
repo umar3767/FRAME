@@ -159,6 +159,41 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun emptyHomePreservesInputAndOnlySubmitsAnExplicitValidLink() {
+        val submissions = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    val input = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                    Eclipse(true) {
+                        com.frame.eclipse.ui.Home(emptyList(), input.value, { input.value = it },
+                            { submissions.add(it) }, {}, {}, {}, {})
+                    }
+                }
+            }
+            val input = find(By.clazz("android.widget.EditText"))
+            assertFalse(device.hasObject(By.text("Продолжить просмотр")))
+            assertFalse(device.hasObject(By.text("Недавние")))
+            input.text = "ошибка"
+            label("Скачать").click()
+            label("Введите одну полную ссылку HTTPS")
+            assertEquals("ошибка", input.text)
+            assertTrue(submissions.isEmpty())
+            val url = "https://fixture.invalid/owned.mp4"
+            input.text = url
+            device.waitForIdle()
+            assertTrue(submissions.isEmpty())
+            label("Скачать").click()
+            instrumentation.waitForIdleSync()
+            assertEquals(listOf(url), submissions.toList())
+            press("Очистить ссылку")
+            assertTrue(find(By.clazz("android.widget.EditText")).text.isNullOrEmpty() ||
+                device.hasObject(By.text(app.getString(R.string.paste_link))))
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun formatSheetUsesActualFixtureTracksAndSubmitsOnce(): Unit = runBlocking {
         val media = importFixture("owned.mp4", "Проверка формата")
         val records = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Int?>>()

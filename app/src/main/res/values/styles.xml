@@ -1,4 +1,12 @@
 <resources>
-<style name="FrameTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:windowBackground">#0B0B0B</item><item name="android:colorAccent">#B9A58C</item></style>
-<style name="FrameSplash" parent="Theme.SplashScreen"><item name="windowSplashScreenBackground">#0B0B0B</item><item name="windowSplashScreenAnimatedIcon">@drawable/mark</item><item name="postSplashScreenTheme">@style/FrameTheme</item></style>
+    <style name="FrameTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/frame_canvas</item>
+        <item name="android:colorAccent">@color/frame_accent</item>
+    </style>
+    <style name="FrameSplash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/frame_canvas</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/frame</item>
+        <item name="postSplashScreenTheme">@style/FrameTheme</item>
+    </style>
 </resources>
