@@ -26,12 +26,16 @@ adb shell wm size 786x1704
 adb shell cmd uimode night yes
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-launcher=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
-  -c android.intent.category.HOME | tr -d '\r' | tail -1)
-[[ "$launcher" == */* ]]
-launcher_package=${launcher%%/*}
-timeout 60 adb shell am start -W -n "$launcher" -a android.intent.action.MAIN -c android.intent.category.HOME
+timeout 60 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
 for ((tick=0; tick<60; tick++)); do
+  # SDK first boot can resolve HOME to sdksetup, then replace it with Launcher3.
+  launcher=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN \
+    -c android.intent.category.HOME | tr -d '\r' | tail -1)
+  if [[ "$launcher" != */* || "$launcher" == com.android.sdksetup/* ]]; then
+    sleep 1
+    continue
+  fi
+  launcher_package=${launcher%%/*}
   focus=$(adb shell dumpsys window | grep 'mCurrentFocus=' || true)
   if [[ "$focus" == *"Application Not Responding: $launcher_package}"* ]]; then
     echo "::warning::First-boot HOME stopped responding before FRAME installation"
@@ -45,7 +49,10 @@ for ((tick=0; tick<60; tick++)); do
   fi
   sleep 1
 done
-[[ "$focus" == *" $launcher_package/"* ]]
+if [[ -z ${launcher_package:-} || "${focus:-}" != *" $launcher_package/"* ]]; then
+  echo "::error::Emulator HOME was not ready: resolved=${launcher:-unknown} focus=${focus:-unknown}"
+  exit 1
+fi
 adb install apks/previous.apk
 adb install apks/app-debug-androidTest.apk
 upgrade_test() {

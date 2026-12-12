@@ -8,6 +8,15 @@ avdmanager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 emulator="$ANDROID_HOME/emulator/emulator"
 results=evidence/transfer-platforms
 mkdir -p "$results"
+# APKs and upgrade fixtures have already been built. Release space on this dedicated runner.
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+    "$avdmanager" delete avd --name frame-core-api35 || true
+    build_ndk="28.2.13676358"
+    if [[ -d "$ANDROID_HOME/ndk/$build_ndk" ]]; then
+        "$sdkmanager" --uninstall "ndk;$build_ndk"
+    fi
+    df -h "$RUNNER_TEMP"
+fi
 export ANDROID_AVD_HOME
 ANDROID_AVD_HOME=$(mktemp -d "$RUNNER_TEMP/frame-transfer-avds.XXXXXXXX")
 
