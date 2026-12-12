@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 /** Static artwork, recomputed only when the component size or theme changes. */
 @Composable
 internal fun Modifier.platinumWave(hero: Boolean): Modifier {
-    val light = Frame.colors == FrameLight
+    val light = LocalFrameLight.current
     return drawWithCache {
         val w = size.width
         val h = if (hero) size.height else minOf(size.height, 148.dp.toPx())

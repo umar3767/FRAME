@@ -46,10 +46,10 @@ internal fun MiniAudio(item: Media, playing: Boolean, position: Long, hasNext: B
                     contentDescription = openLabel
                     customActions = listOf(CustomAccessibilityAction(hideLabel) { hide(); true })
                 }, verticalAlignment = Alignment.CenterVertically) {
-                Art(item, Modifier.size(48.dp))
+                Art(item, Modifier.size(48.dp).playerPart(item.id, PlayerPart.Cover))
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(item.title, modifier = Modifier.playerPart(item.id, PlayerPart.Title), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = c.text, style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(if (playing) R.string.playing_now else R.string.paused),
                         maxLines = 1, color = c.muted, style = MaterialTheme.typography.bodySmall)
@@ -57,7 +57,7 @@ internal fun MiniAudio(item: Media, playing: Boolean, position: Long, hasNext: B
             }
             Action(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                 stringResource(if (playing) R.string.pause_playback else R.string.play),
-                modifier = Modifier.clip(FrameShapes.pill).background(platinumSatin()), tint = Color(0xFF17181B), onClick = toggle)
+                modifier = Modifier.playerPart(item.id, PlayerPart.Transport).clip(FrameShapes.pill).background(platinumSatin()), tint = Color(0xFF17181B), onClick = toggle)
             Action(Icons.Outlined.SkipNext, stringResource(R.string.next), enabled = hasNext, onClick = next)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).clip(FrameShapes.pill).background(c.track)) {

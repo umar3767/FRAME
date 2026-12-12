@@ -78,6 +78,7 @@ val FrameDark = FrameColors(
     tertiaryText = Color(0xFFA0A1A6), outline = Color(0xFF85878C),
 )
 
+internal val LocalFrameLight = staticCompositionLocalOf { true }
 val LocalFrameColors = staticCompositionLocalOf { FrameLight }
 
 object Frame {
@@ -142,6 +143,7 @@ object FrameMotion {
     const val PressUp = 180
     const val Selection = 180
     const val Controls = 160
+    const val Theme = 280
     const val Navigation = 280
     const val Tab = 220
     const val Menu = 240
@@ -225,8 +227,14 @@ fun FrameTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val c = if (darkTheme) FrameDark else FrameLight
-    val scheme = if (darkTheme) {
+    val reduced = observeReducedMotion()
+    val target = if (darkTheme) 1f else 0f
+    val fraction by animateFloatAsState(target, tween(if (reduced) 0 else FrameMotion.Theme, easing = FrameMotion.Ease),
+        label = "PLATINUM theme")
+    val progress = if (reduced) target else fraction
+    val c = remember(progress) { transitionPalette(progress) }
+    val light = progress < .5f
+    val scheme = if (!light) {
         darkColorScheme(
             background = c.bg, surface = c.surface, onSurface = c.text,
             surfaceVariant = c.mutedSurface, surfaceContainer = c.surface,
@@ -263,7 +271,7 @@ fun FrameTheme(
             onError = c.onInk, errorContainer = c.raised, onErrorContainer = c.error,
         )
     }
-    CompositionLocalProvider(LocalFrameColors provides c, LocalReducedMotion provides observeReducedMotion()) {
+    CompositionLocalProvider(LocalFrameColors provides c, LocalFrameLight provides light, LocalReducedMotion provides reduced) {
         MaterialTheme(
             colorScheme = scheme,
             typography = FrameTypography,

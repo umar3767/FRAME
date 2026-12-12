@@ -22,7 +22,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
@@ -337,18 +336,6 @@ class MainActivity : ComponentActivity() {
         }
         val audio = items.find { it.id == audioId }
         val video = items.find { it.id == videoId }
-        var previousRoute by remember { mutableStateOf(route) }
-        val reducedMotion = rememberReducedMotion()
-        val playerFade =
-            remember(route, reducedMotion) {
-                Animatable(if (!reducedMotion && (route == "audio" || previousRoute == "audio")) 0f else 1f)
-            }
-        LaunchedEffect(route, reducedMotion) {
-            previousRoute = route
-            if (reducedMotion) playerFade.snapTo(1f)
-            else if (playerFade.value < 1f)
-                playerFade.animateTo(1f, tween(Motion.player, easing = easing))
-        }
         val holder = rememberSaveableStateHolder()
         val returnRoute = rememberSaveable { mutableStateOf("") }
         fun openCurrentAudio() {
@@ -421,146 +408,149 @@ class MainActivity : ComponentActivity() {
                         .background(colors.background)
                         .then(if (route == "video") Modifier else Modifier.safeDrawingPadding())
                 ) {
-                    Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).graphicsLayer { alpha = playerFade.value }) {
-                            when (route) {
-                                "settings" -> PreferencesScreen(app, items, { close() }, ::notify)
-                                "history" ->
-                                    Library(
-                                        items,
-                                        true,
-                                        ::launchPlayer,
-                                        { menuId = it.id },
-                                        { import.launch(arrayOf("video/*", "audio/*")) },
-                                        {},
-                                        { deleted = ArrayList(it.map { m -> m.id }) },
-                                        currentAudio = reopenAudio,
-                                    )
-                                "video" ->
-                                    if (video != null)
-                                        VideoScreen(
-                                            video,
-                                            prefs[Preferences.seek] ?: 10,
-                                            prefs[Preferences.hold] ?: 2f,
-                                            { close() },
-                                            explicitVideo,
+                    PlayerTransition(route == "audio") { expanded ->
+                        val displayRoute = if (expanded) "audio" else if (route == "audio") returnRoute.value else route
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f)) {
+                                when (displayRoute) {
+                                    "settings" -> PreferencesScreen(app, items, { close() }, ::notify)
+                                    "history" ->
+                                        Library(
+                                            items,
+                                            true,
+                                            ::launchPlayer,
+                                            { menuId = it.id },
+                                            { import.launch(arrayOf("video/*", "audio/*")) },
+                                            {},
+                                            { deleted = ArrayList(it.map { m -> m.id }) },
+                                            currentAudio = reopenAudio,
                                         )
-                                    else Notice(getString(R.string.library_loading))
-                                "audio" ->
-                                    if (audio != null && controller != null)
-                                        AudioScreen(
-                                            audio,
-                                            controller!!,
-                                            { close() },
-                                            { work { dao.favorite(audio.id) } },
-                                            ::notify,
-                                            seekStep = prefs[Preferences.seek] ?: 10,
-                                            share = {
-                                                val uri = app.media.share(audio)
-                                                startActivity(Intent.createChooser(
-                                                    Intent(Intent.ACTION_SEND).setType(audio.mime)
-                                                        .putExtra(Intent.EXTRA_STREAM, uri)
-                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                        .apply { clipData = ClipData.newRawUri("FRAME", uri) },
-                                                    null))
-                                            },
-                                        )
-                                    else Notice(getString(R.string.no_audio))
-                                else ->
-                                    EclipseTabTransition(tab) { page ->
-                                        holder.SaveableStateProvider(page) {
-                                            when (page) {
-                                                0 ->
-                                                    Home(
-                                                        items,
-                                                        url,
-                                                        { url = it },
-                                                        { inspect(it) },
-                                                        { route = "settings" },
-                                                        { tab = 1 },
-                                                        { launchPlayer(it) },
-                                                        { menuId = it.id },
-                                                    )
-                                                1 ->
-                                                    Library(
-                                                        items,
-                                                        false,
-                                                        ::launchPlayer,
-                                                        { menuId = it.id },
-                                                        {
-                                                            import.launch(
-                                                                arrayOf("video/*", "audio/*")
-                                                            )
-                                                        },
-                                                        { route = "history" },
-                                                        {
-                                                            deleted =
-                                                                ArrayList(it.map { m -> m.id })
-                                                        },
-                                                        currentAudio = reopenAudio,
-                                                    )
-                                                else ->
-                                                    Downloads(
-                                                        openFinished = finishedRequest,
-                                                        consumeRequest = { finishedRequest = null },
-                                                        jobs,
-                                                        items,
-                                                        recovery,
-                                                        { relocate = it },
-                                                        { id ->
-                                                            items
-                                                                .find { it.id == id }
-                                                                ?.let { launchPlayer(it) }
-                                                                ?: notify(
-                                                                    getString(R.string.file_deleted)
+                                    "video" ->
+                                        if (video != null)
+                                            VideoScreen(
+                                                video,
+                                                prefs[Preferences.seek] ?: 10,
+                                                prefs[Preferences.hold] ?: 2f,
+                                                { close() },
+                                                explicitVideo,
+                                            )
+                                        else Notice(getString(R.string.library_loading))
+                                    "audio" ->
+                                        if (audio != null && controller != null)
+                                            AudioScreen(
+                                                audio,
+                                                controller!!,
+                                                { close() },
+                                                { work { dao.favorite(audio.id) } },
+                                                ::notify,
+                                                seekStep = prefs[Preferences.seek] ?: 10,
+                                                share = {
+                                                    val uri = app.media.share(audio)
+                                                    startActivity(Intent.createChooser(
+                                                        Intent(Intent.ACTION_SEND).setType(audio.mime)
+                                                            .putExtra(Intent.EXTRA_STREAM, uri)
+                                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                            .apply { clipData = ClipData.newRawUri("FRAME", uri) },
+                                                        null))
+                                                },
+                                            )
+                                        else Notice(getString(R.string.no_audio))
+                                    else ->
+                                        EclipseTabTransition(tab) { page ->
+                                            holder.SaveableStateProvider(page) {
+                                                when (page) {
+                                                    0 ->
+                                                        Home(
+                                                            items,
+                                                            url,
+                                                            { url = it },
+                                                            { inspect(it) },
+                                                            { route = "settings" },
+                                                            { tab = 1 },
+                                                            { launchPlayer(it) },
+                                                            { menuId = it.id },
+                                                        )
+                                                    1 ->
+                                                        Library(
+                                                            items,
+                                                            false,
+                                                            ::launchPlayer,
+                                                            { menuId = it.id },
+                                                            {
+                                                                import.launch(
+                                                                    arrayOf("video/*", "audio/*")
                                                                 )
-                                                        },
-                                                        { job ->
-                                                            TransferService.start(
-                                                                this@MainActivity,
-                                                                cancel = job,
-                                                            )
-                                                        },
-                                                        { job ->
-                                                            TransferService.start(
-                                                                this@MainActivity,
-                                                                pause = job,
-                                                            )
-                                                        },
-                                                        { job ->
-                                                            work {
-                                                                if (app.sourceLinks.resolve(job) == null && dao.pending(job.id) == null)
-                                                                    sourceJob = job
-                                                                else if (dao.restart(job.id, job.attempt) == 1)
-                                                                    TransferService.start(this@MainActivity)
-                                                                else if (job.retryAt > System.currentTimeMillis())
-                                                                    notify(getString(R.string.retry_later))
-                                                            }
-                                                        },
-                                                    )
+                                                            },
+                                                            { route = "history" },
+                                                            {
+                                                                deleted =
+                                                                    ArrayList(it.map { m -> m.id })
+                                                            },
+                                                            currentAudio = reopenAudio,
+                                                        )
+                                                    else ->
+                                                        Downloads(
+                                                            openFinished = finishedRequest,
+                                                            consumeRequest = { finishedRequest = null },
+                                                            jobs,
+                                                            items,
+                                                            recovery,
+                                                            { relocate = it },
+                                                            { id ->
+                                                                items
+                                                                    .find { it.id == id }
+                                                                    ?.let { launchPlayer(it) }
+                                                                    ?: notify(
+                                                                        getString(R.string.file_deleted)
+                                                                    )
+                                                            },
+                                                            { job ->
+                                                                TransferService.start(
+                                                                    this@MainActivity,
+                                                                    cancel = job,
+                                                                )
+                                                            },
+                                                            { job ->
+                                                                TransferService.start(
+                                                                    this@MainActivity,
+                                                                    pause = job,
+                                                                )
+                                                            },
+                                                            { job ->
+                                                                work {
+                                                                    if (app.sourceLinks.resolve(job) == null && dao.pending(job.id) == null)
+                                                                        sourceJob = job
+                                                                    else if (dao.restart(job.id, job.attempt) == 1)
+                                                                        TransferService.start(this@MainActivity)
+                                                                    else if (job.retryAt > System.currentTimeMillis())
+                                                                        notify(getString(R.string.retry_later))
+                                                                }
+                                                            },
+                                                        )
+                                                }
                                             }
                                         }
-                                    }
-                            }
-                        }
-                        if (route !in listOf("audio", "video")) {
-                            if (audio != null && !miniHidden && route in listOf("", "history", "settings")) {
-                                val miniPosition by produceState(0L, audio.id, controller, audioWantsPlayback) {
-                                    do {
-                                        value = controller?.currentPosition ?: 0
-                                        if (audioWantsPlayback) delay(250)
-                                    } while (audioWantsPlayback)
                                 }
-                                MiniAudio(audio, audioWantsPlayback, miniPosition, audioHasNext,
-                                    expand = ::openCurrentAudio, hide = { miniHidden = true },
-                                    toggle = { controller?.let { if (it.playWhenReady) it.pause() else it.play() } },
-                                    next = { controller?.takeIf { it.hasNextMediaItem() }?.seekToNextMediaItem() },
-                                    stop = { controller?.stop(); controller?.clearMediaItems(); audioId = null })
                             }
-                            if (route.isEmpty() || route == "history") {
-                                PlatinumNavigation(if (route == "history") 1 else tab) { index ->
-                                    route = ""
-                                    tab = index
+                            if (displayRoute !in listOf("audio", "video")) {
+                                if (audio != null && !miniHidden && displayRoute in listOf("", "history", "settings")) {
+                                    val miniPosition by produceState(0L, audio.id, controller, audioWantsPlayback) {
+                                        do {
+                                            value = controller?.currentPosition ?: 0
+                                            if (audioWantsPlayback) delay(250)
+                                        } while (audioWantsPlayback)
+                                    }
+                                    MiniAudio(audio, audioWantsPlayback, miniPosition, audioHasNext,
+                                        expand = ::openCurrentAudio, hide = { miniHidden = true },
+                                        toggle = { controller?.let { if (it.playWhenReady) it.pause() else it.play() } },
+                                        next = { controller?.takeIf { it.hasNextMediaItem() }?.seekToNextMediaItem() },
+                                        stop = { controller?.stop(); controller?.clearMediaItems(); audioId = null })
+                                }
+                                if (displayRoute.isEmpty() || displayRoute == "history") {
+                                    PlatinumNavigation(if (displayRoute == "history") 1 else tab) { index ->
+                                        route = ""
+                                        tab = index
+                                    }
                                 }
                             }
                         }

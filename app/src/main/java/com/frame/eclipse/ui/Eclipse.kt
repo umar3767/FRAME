@@ -36,7 +36,7 @@ val colors
     @Composable get() = MaterialTheme.colorScheme
 val radius = FrameShapes.control
 val sandLight: Boolean
-    @Composable get() = Frame.colors.bg == FrameLight.bg
+    @Composable get() = LocalFrameLight.current
 
 @Composable
 fun sandBackground(): Brush = Brush.verticalGradient(listOf(Frame.colors.bg, Frame.colors.bg))

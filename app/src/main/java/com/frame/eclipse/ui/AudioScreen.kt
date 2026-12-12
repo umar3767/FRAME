@@ -135,7 +135,7 @@ fun AudioScreen(
                     CustomAccessibilityAction(context.getString(R.string.seek_forward)) { seekBy(1) },
                 )
             }, contentAlignment = Alignment.Center) {
-            Art(item, Modifier.fillMaxSize(), corner = 26.dp)
+            Art(item, Modifier.fillMaxSize().playerPart(item.id, PlayerPart.Cover), corner = 26.dp)
             Row(Modifier.matchParentSize()) {
                 listOf(-1, 1).forEach { direction ->
                     Box(Modifier.weight(1f).fillMaxHeight().pointerInput(item.id, seekStep, controller) {
@@ -147,7 +147,7 @@ fun AudioScreen(
                 modifier = Modifier.background(palette.ink, FrameShapes.control).padding(FrameSpace.md))
         }
         Spacer(Modifier.height(24.dp))
-        Text(item.title, style = MaterialTheme.typography.headlineMedium, fontSize = 24.sp, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(item.title, modifier = Modifier.playerPart(item.id, PlayerPart.Title), style = MaterialTheme.typography.headlineMedium, fontSize = 24.sp, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
         val format = if (item.mime == "audio/mpeg") "MP3" else item.mime.substringAfter('/').uppercase()
         Text(if (item.duration > 0) "$format · ${time(item.duration)}" else format, style = MaterialTheme.typography.bodySmall, color = muted)
@@ -175,7 +175,7 @@ fun AudioScreen(
             verticalAlignment = Alignment.CenterVertically) {
             Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous)) { controller.seekToPrevious() }
             val transportLabel = context.getString(if (controls.playing) R.string.pause_playback else R.string.play)
-            Box(Modifier.size(84.dp).clip(FrameShapes.pill).background(platinumSatin())
+            Box(Modifier.size(84.dp).playerPart(item.id, PlayerPart.Transport).clip(FrameShapes.pill).background(platinumSatin())
                 .framePressable { if (controller.playWhenReady) controller.pause() else controller.play() }
                 .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = transportLabel },
                 contentAlignment = Alignment.Center) {

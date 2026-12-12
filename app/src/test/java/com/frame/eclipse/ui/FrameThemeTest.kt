@@ -49,6 +49,23 @@ class FrameThemeTest {
         }
     }
 
+    @Test fun animatedThemeKeepsTextReadableAtEverySample() {
+        fun ratio(a: Color, b: Color): Float {
+            val x = a.luminance()
+            val y = b.luminance()
+            return (maxOf(x, y) + .05f) / (minOf(x, y) + .05f)
+        }
+        for (sample in 0..200) {
+            val p = transitionPalette(sample / 200f)
+            for (surface in listOf(p.bg, p.surface, p.raised, p.mutedSurface)) {
+                for (ink in listOf(p.text, p.muted, p.tertiaryText)) {
+                    assertTrue("Sample $sample text $ink on $surface", ratio(ink, surface) >= 4.5f)
+                }
+            }
+            assertTrue("Sample $sample selected control", ratio(p.onInk, p.ink) >= 4.5f)
+        }
+    }
+
     @Test fun compatibilityMotionUsesApprovedContract() {
         assertEquals(listOf(90, 180, 180, 160, 220, 240, 300, 360),
             listOf(Motion.pressDown, Motion.pressUp, Motion.selection, Motion.controls,
