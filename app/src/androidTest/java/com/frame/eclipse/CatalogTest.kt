@@ -15,6 +15,33 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CatalogTest {
     @Test
+    fun expiredCompletionLeaseKeepsGroupAndDoesNotRepeatSound() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val first = CompletionEvent("a/1", "first", 100)
+            dao.addCompletion(first)
+            dao.addCompletion(first)
+            dao.addCompletion(CompletionEvent("b/2", "second", 120))
+            val claimed = requireNotNull(dao.leaseCompletions("owner1", 200))
+            assertEquals(listOf("a/1", "b/2"), claimed.events.map { it.id })
+            assertTrue(claimed.trySound)
+            assertNull(dao.leaseCompletions("owner2", 201))
+            dao.addCompletion(CompletionEvent("c/1", "third", 230))
+            val retried = requireNotNull(dao.leaseCompletions("owner2", 31_000))
+            assertEquals(claimed.groupId, retried.groupId)
+            assertEquals(claimed.events.map { it.id }, retried.events.map { it.id })
+            assertFalse(retried.trySound)
+            assertEquals(0, dao.finishCompletions(claimed.groupId, "owner1"))
+            assertEquals(2, dao.finishCompletions(retried.groupId, "owner2"))
+            val third = requireNotNull(dao.leaseCompletions("owner3", 31_100))
+            assertEquals(listOf("c/1"), third.events.map { it.id })
+            assertTrue(third.trySound)
+        } finally { db.close() }
+    }
+
+    @Test
     fun claimOnceAndCancellationWins() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()

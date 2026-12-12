@@ -21,13 +21,29 @@ class FrameApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        startup.start()
+        storageScope.launch {
+            try {
+                startup.await()
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                return@launch
+            }
+            while (isActive) {
+                try {
+                    completions.run()
+                } catch (_: android.database.SQLException) {
+                    // A temporarily full or unavailable database retains pending delivery rows.
+                    delay(30_000)
+                }
+            }
+        }
     }
 
     fun savePosition(id: String, ms: Long) {
         storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
     }
 
+    internal val completions by lazy { CompletionDispatcher(this) }
     internal val transfers by lazy { TransferControl(this) }
     internal val transferWriter = kotlinx.coroutines.sync.Mutex()
     internal val sourceLinks = SourceLinks()

@@ -30,6 +30,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.frame.eclipse.acquisition.CompletionDispatcher
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.*
 import androidx.media3.session.*
@@ -44,6 +46,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
+    private var finishedRequest by mutableStateOf<String?>(null)
     private var shared by mutableStateOf<Pair<String, String>?>(null)
 
     // Video is foreground-only. Call the active player before delegating lifecycle events.
@@ -85,6 +88,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun accept(intent: Intent?) {
+        if (intent?.action == CompletionDispatcher.OPEN_COMPLETED) {
+            finishedRequest = UUID.randomUUID().toString()
+            return
+        }
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain")
             shared =
                 UUID.randomUUID().toString() to
@@ -175,6 +182,9 @@ class MainActivity : ComponentActivity() {
             route = ""
             videoId = null
             inspect(text)
+        }
+        LaunchedEffect(finishedRequest) {
+            if (finishedRequest != null) { tab = 2; route = ""; review = null }
         }
         LaunchedEffect(shared) {
             shared?.let { (_, s) ->
@@ -371,18 +381,13 @@ class MainActivity : ComponentActivity() {
         BackHandler(route.isNotEmpty() || tab != 0) { if (route.isNotEmpty()) close() else tab = 0 }
         Eclipse(if (route == "video") true else dark) {
             val view = LocalView.current
-            val publishing = remember { mutableSetOf<String>() }
-            LaunchedEffect(jobs) {
-                val completed =
-                    jobs.lastOrNull { it.id in publishing && it.stage == Stage.COMPLETE }
-                publishing.clear()
-                for (job in jobs) if (job.stage == Stage.PUBLISHING) publishing.add(job.id)
-                if (
-                    completed != null &&
-                        lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
-                ) {
-                    if (prefs[Preferences.haptics] != false) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                    notify(getString(R.string.completed_media, completed.title))
+            val hapticsEnabled by rememberUpdatedState(prefs[Preferences.haptics] != false)
+            LaunchedEffect(app, view) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    app.completions.notices.collect { text ->
+                        if (hapticsEnabled) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        notify(text)
+                    }
                 }
             }
             SideEffect {
@@ -478,6 +483,8 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 else ->
                                                     Downloads(
+                                                        openFinished = finishedRequest,
+                                                        consumeRequest = { finishedRequest = null },
                                                         jobs,
                                                         items,
                                                         recovery,
@@ -595,7 +602,7 @@ class MainActivity : ComponentActivity() {
                     }
                     SnackbarHost(
                         snack,
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
+                        Modifier.align(Alignment.TopCenter).padding(horizontal = contentGutter, vertical = 8.dp),
                     )
                 }
                 review?.let { link ->

@@ -155,6 +155,12 @@ fun PreferencesScreen(
                 }
                 SandDetailRow(context.getString(R.string.default_quality),
                     "${state[Preferences.preferredHeight] ?: 1080}p") { sheet = "quality" }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(context.getString(R.string.completion_sound), Modifier.weight(1f))
+                    Switch(state[Preferences.completionSound] ?: true, { enabled ->
+                        scope.launch { app.prefs.set(Preferences.completionSound, enabled) }
+                    })
+                }
                 SandDetailRow(context.getString(R.string.system_notifications),
                     context.getString(if (notificationsEnabled) R.string.enabled_value else R.string.disabled_value)) {
                     context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)

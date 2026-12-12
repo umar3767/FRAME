@@ -367,6 +367,8 @@ fun Library(
 
 @Composable
 fun Downloads(
+    openFinished: String?,
+    consumeRequest: () -> Unit,
     jobs: List<JobRow>,
     media: List<Media>,
     recoverable: List<String>,
@@ -378,6 +380,9 @@ fun Downloads(
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openFinished) {
+        if (openFinished != null) { tab = 1; consumeRequest() }
+    }
     val byId = remember(media) { media.associateBy { it.id } }
     val visible = jobs.filter { (it.stage == Stage.COMPLETE) == (tab == 1) }
     Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {

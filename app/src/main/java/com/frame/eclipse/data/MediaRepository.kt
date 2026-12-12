@@ -434,7 +434,11 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
                 }
             }
             db.withTransaction {
-                if (dao.job(item.id) != null) check(dao.complete(item.id) == 1)
+                dao.job(item.id)?.let { job ->
+                    check(dao.complete(item.id) == 1)
+                    dao.addCompletion(CompletionEvent("${job.id}/${job.attempt}", published.title,
+                        System.currentTimeMillis()))
+                }
                 if (dao.find(item.id) == null) dao.add(published)
                 dao.forgetTracks(item.id)
                 dao.indexed(item.id)

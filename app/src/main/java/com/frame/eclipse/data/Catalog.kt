@@ -85,6 +85,13 @@ data class TrackCheckpoint(val jobId: String, val ordinal: Int, val representati
     val endpointHash: String, val validator: String, val total: Long, val offset: Long,
     val sha256: String? = null)
 
+@Entity(tableName = "completion_events", indices = [Index(value = ["delivered", "created"])])
+data class CompletionEvent(@PrimaryKey val id: String, val title: String, val created: Long,
+    val groupId: String? = null, val leaseOwner: String? = null, val leaseUntil: Long = 0,
+    val soundAttempted: Boolean = false, val delivered: Boolean = false)
+
+data class CompletionBatch(val groupId: String, val events: List<CompletionEvent>, val trySound: Boolean)
+
 @Entity(tableName = "pending_removals")
 data class PendingRemoval(@PrimaryKey val id: String, val fileName: String)
 
@@ -104,6 +111,37 @@ private const val TRANSFER_KIND_FILTER =
 
 @Dao
 interface Catalog {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addCompletion(event: CompletionEvent)
+
+    @Query("SELECT MIN(leaseUntil) FROM completion_events WHERE delivered=0")
+    fun nextCompletion(): Flow<Long?>
+
+    @Query("SELECT * FROM completion_events WHERE delivered=0 AND (leaseUntil<=:now OR leaseUntil>:now+30000) ORDER BY created,id LIMIT 1")
+    suspend fun firstCompletion(now: Long): CompletionEvent?
+
+    @Query("SELECT * FROM completion_events WHERE delivered=0 AND groupId=:group ORDER BY created,id")
+    suspend fun completionGroup(group: String): List<CompletionEvent>
+
+    @Query("SELECT * FROM completion_events WHERE delivered=0 AND groupId IS NULL AND created<=:cutoff ORDER BY created,id LIMIT 64")
+    suspend fun ungroupedCompletions(cutoff: Long): List<CompletionEvent>
+
+    @Query("UPDATE completion_events SET groupId=:group,leaseOwner=:owner,leaseUntil=:until,soundAttempted=1 WHERE id IN (:ids) AND delivered=0")
+    suspend fun markCompletionLease(ids: List<String>, group: String, owner: String, until: Long)
+
+    @Transaction
+    suspend fun leaseCompletions(owner: String, now: Long): CompletionBatch? {
+        val first = firstCompletion(now) ?: return null
+        val group = first.groupId ?: first.id
+        val events = if (first.groupId == null) ungroupedCompletions(first.created + 1500) else completionGroup(group)
+        if (events.isEmpty()) return null
+        markCompletionLease(events.map { it.id }, group, owner, now + 30_000)
+        return CompletionBatch(group, events, events.none { it.soundAttempted })
+    }
+
+    @Query("UPDATE completion_events SET delivered=1,leaseOwner=NULL,title='' WHERE groupId=:group AND leaseOwner=:owner AND delivered=0")
+    suspend fun finishCompletions(group: String, owner: String): Int
+
     @Query("SELECT * FROM transfer_tracks WHERE jobId=:id AND ordinal=:ordinal")
     suspend fun track(id: String, ordinal: Int): TrackCheckpoint?
 
@@ -337,11 +375,11 @@ interface Catalog {
 }
 
 @Database(
-    entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class, TrackCheckpoint::class],
-    version = 8,
+    entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class, TrackCheckpoint::class, CompletionEvent::class],
+    version = 9,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8)],
+        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {
