@@ -20,6 +20,7 @@ class Preferences(private val context: Context) {
         val repeatMode = intPreferencesKey("repeat_mode")
         val shuffleEnabled = booleanPreferencesKey("shuffle_enabled")
         val audioSpeed = floatPreferencesKey("audio_speed")
+        val shuffleOrder = stringPreferencesKey("shuffle_order")
         val audioQueue = stringPreferencesKey("audio_queue")
     }
 
@@ -29,8 +30,10 @@ class Preferences(private val context: Context) {
         repeat: Int,
         shuffle: Boolean,
         speed: Float,
+        order: List<String>,
     ) {
         context.settings.edit {
+            it[shuffleOrder] = order.joinToString(",")
             it[audioQueue] = ids.joinToString(",")
             it[currentAudio] = current.orEmpty()
             it[repeatMode] = repeat

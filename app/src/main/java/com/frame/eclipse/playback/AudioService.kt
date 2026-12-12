@@ -24,6 +24,20 @@ class AudioService : MediaSessionService() {
     private val app
         get() = application as FrameApp
 
+    private val visited = linkedSetOf<String>()
+
+    private fun queueIds() = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+
+    private fun installOrder(ids: List<String>, order: List<String>) {
+        player.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(
+            QueueOrder.indices(ids, order), kotlin.random.Random.nextLong()))
+    }
+
+    private fun shuffleRemaining() {
+        val ids = queueIds()
+        installOrder(ids, QueueOrder.start(ids, visited, player.currentMediaItem?.mediaId))
+    }
+
     private var queueGeneration = 0L
     private var sleepJob: Job? = null
     private var sleepAt = 0L
@@ -48,6 +62,7 @@ class AudioService : MediaSessionService() {
             ExoPlayer.Builder(this)
                 .setAudioAttributes(attributes, true)
                 .setHandleAudioBecomingNoisy(true)
+                .setMaxSeekToPreviousPositionMs(3000L)
                 .setSeekBackIncrementMs(10000)
                 .setSeekForwardIncrementMs(10000)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -57,6 +72,10 @@ class AudioService : MediaSessionService() {
         player.addListener(positions)
         player.addListener(
             object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    mediaItem?.mediaId?.let(visited::add)
+                }
+
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     equalizer?.release()
                     equalizer = null
@@ -74,13 +93,13 @@ class AudioService : MediaSessionService() {
                     )
                         return
                     queueGeneration++
-                    val ids =
-                        (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                    val ids = queueIds()
                     val current = player.currentMediaItem?.mediaId
                     val repeat = player.repeatMode
                     val shuffle = player.shuffleModeEnabled
                     val speed = player.playbackParameters.speed
-                    scope.launch { app.prefs.saveQueue(ids, current, repeat, shuffle, speed) }
+                    val order = if (shuffle) playbackIndices(player).map(ids::get) else emptyList()
+                    app.saveAudioQueue(ids, current, repeat, shuffle, speed, order)
                 }
             }
         )
@@ -104,13 +123,33 @@ class AudioService : MediaSessionService() {
                 )
                 player.repeatMode =
                     (saved[Preferences.repeatMode] ?: Player.REPEAT_MODE_OFF).coerceIn(0, 2)
-                player.shuffleModeEnabled = saved[Preferences.shuffleEnabled] ?: false
+                if (saved[Preferences.shuffleEnabled] == true) {
+                    val available = media.map { it.id }
+                    val order = saved[Preferences.shuffleOrder].orEmpty().split(',').filter(String::isNotEmpty)
+                        .ifEmpty { QueueOrder.start(available, emptyList(), current.id) }
+                    installOrder(available, order)
+                    val availableIds = available.toHashSet()
+                    visited.addAll(order.takeWhile { it != current.id }.filter(availableIds::contains))
+                    player.shuffleModeEnabled = true
+                }
                 player.setPlaybackSpeed((saved[Preferences.audioSpeed] ?: 1f).coerceIn(.25f, 3f))
                 player.prepare()
             }
         }
         // Route system media buttons, Bluetooth and MediaController play through the same owner.
         val sessionPlayer = object : ForwardingSimpleBasePlayer(player) {
+            override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
+                if (shuffleModeEnabled && !player.shuffleModeEnabled) shuffleRemaining()
+                return super.handleSetShuffleModeEnabled(shuffleModeEnabled)
+            }
+
+            override fun handleSetMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+                visited.clear()
+                val applied = super.handleSetMediaItems(mediaItems, startIndex, startPositionMs)
+                if (player.shuffleModeEnabled) shuffleRemaining()
+                return applied
+            }
+
             override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
                 if (playWhenReady && !app.playbackOwner.audioAllowed) Futures.immediateVoidFuture()
                 else super.handleSetPlayWhenReady(playWhenReady)

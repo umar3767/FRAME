@@ -41,6 +41,18 @@ class FrameApp : Application() {
 
     internal val playbackOwner = com.frame.eclipse.playback.PlaybackOwner()
 
+    private var lastQueueWrite: Job? = null
+
+    @androidx.annotation.MainThread
+    internal fun saveAudioQueue(ids: List<String>, current: String?, repeat: Int, shuffle: Boolean,
+        speed: Float, order: List<String>) {
+        val previous = lastQueueWrite
+        lastQueueWrite = storageScope.launch {
+            previous?.join()
+            prefs.saveQueue(ids, current, repeat, shuffle, speed, order)
+        }
+    }
+
     private var lastPositionWrite: Job? = null
 
     @androidx.annotation.MainThread

@@ -298,13 +298,13 @@ fun AudioScreen(
                 command(AudioService.EQ, Bundle().apply { putInt("preset", names.indexOf(s)) })
             }
         "queue" -> {
-            val queue =
-                (0 until controller.mediaItemCount).map { i ->
-                    (i + 1).toString() + ". " + controller.getMediaItemAt(i).mediaMetadata.title
-                }
-            ChoiceRows(context.getString(R.string.queue), queue, selected = queue.getOrNull(controller.currentMediaItemIndex)) { s ->
+            val indices = com.frame.eclipse.playback.playbackIndices(controller)
+            val queue = indices.mapIndexed { display, actual ->
+                "${display + 1}. ${controller.getMediaItemAt(actual).mediaMetadata.title}"
+            }
+            ChoiceRows(context.getString(R.string.queue), queue, selected = queue.getOrNull(indices.indexOf(controller.currentMediaItemIndex))) { s ->
                 sheet = "more"
-                controller.seekToDefaultPosition(queue.indexOf(s))
+                controller.seekToDefaultPosition(indices[queue.indexOf(s)])
                 controller.play()
             }
         }
