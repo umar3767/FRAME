@@ -3,7 +3,8 @@ package com.frame.eclipse.ui
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,179 +30,114 @@ import com.frame.eclipse.data.*
 
 @Composable
 fun Home(
-    items: List<Media>,
-    url: String,
-    change: (String) -> Unit,
-    resolve: () -> Unit,
-    settings: () -> Unit,
-    library: () -> Unit,
-    history: () -> Unit,
-    play: (Media) -> Unit,
-    actions: (Media) -> Unit,
-    quick: (Int) -> Unit = { resolve() },
+    items: List<Media>, url: String, change: (String) -> Unit, inspect: (String) -> Unit,
+    settings: () -> Unit, library: () -> Unit, play: (Media) -> Unit, actions: (Media) -> Unit,
 ) {
     val context = LocalContext.current
+    val app = context.applicationContext as com.frame.eclipse.FrameApp
     val clipboard = LocalClipboardManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val linkFocus = remember { FocusRequester() }
+    var invalid by remember(url) { mutableStateOf(false) }
+    fun submit(text: String) {
+        invalid = runCatching { com.frame.eclipse.domain.Rules.sourceUrl(text) }.isFailure
+        if (!invalid) { keyboard?.hide(); inspect(text) }
+    }
+    LaunchedEffect(url) {
+        if (url.isNotBlank()) {
+            kotlinx.coroutines.delay(300)
+            invalid = runCatching { com.frame.eclipse.domain.Rules.sourceUrl(url) }.isFailure
+        }
+    }
+    val available by produceState<Pair<Media?, List<Media>>>(null to emptyList(), items) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            fun availableFile(item: Media) = runCatching { app.media.file(item).isFile }.getOrDefault(false)
+            val last = items.asSequence().filter { it.played > 0 }
+                .sortedWith(compareByDescending<Media> { it.played }.thenBy { it.id }).firstOrNull(::availableFile)
+            last to items.asSequence().filter(::availableFile).take(3).toList()
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().height(104.dp).platinumWave(hero = true)) {
-            Column(
-                Modifier.align(Alignment.TopStart).padding(start = contentGutter, top = 20.dp),
-                horizontalAlignment = Alignment.Start,
-            ) {
-                Text(
-                    "FRAME",
-                    letterSpacing = 7.sp,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 26.sp,
-                    fontFamily = FrameSans,
-                    color = Color(0xFF151517),
-                )
+        Column(Modifier.fillMaxWidth().platinumWave(hero = true).padding(horizontal = contentGutter)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 100.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("FRAME", letterSpacing = 7.3.sp, fontWeight = FontWeight.Medium,
+                    fontSize = 26.sp, fontFamily = FrameSans, color = Color(0xFF151517))
+                Action(Icons.Outlined.Settings, context.getString(R.string.settings),
+                    modifier = Modifier.clip(FrameShapes.pill).background(Frame.colors.surface), onClick = settings)
             }
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 20.dp).clip(FrameShapes.control).background(Frame.colors.raised)) {
-                Action(
-                    Icons.Outlined.Settings,
-                    context.getString(R.string.settings),
-                    onClick = settings,
-                )
+            Column(Modifier.fillMaxWidth().frameSurface(RoundedCornerShape(32.dp)).padding(14.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                    .clip(FrameShapes.pill).background(Frame.colors.mutedSurface)
+                    .border(1.dp, Frame.colors.outline, FrameShapes.pill).padding(start = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Link, null, Modifier.size(22.dp), tint = Frame.colors.muted)
+                    Spacer(Modifier.width(10.dp))
+                    BasicTextField(value = url, onValueChange = change, singleLine = true,
+                        modifier = Modifier.weight(1f), cursorBrush = SolidColor(Frame.colors.ink),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Frame.colors.text),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { submit(url) }),
+                        decorationBox = { field ->
+                            Box {
+                                if (url.isEmpty()) Label(context.getString(R.string.paste_link), 15, true)
+                                field()
+                            }
+                        })
+                    if (url.isNotEmpty()) Action(Icons.Outlined.Close, context.getString(R.string.clear_link)) { change("") }
+                    Action(Icons.Outlined.ContentPaste, context.getString(R.string.paste_clipboard)) {
+                        clipboard.getText()?.text?.let { text -> change(text); submit(text) }
+                    }
+                }
+                if (invalid) Text(context.getString(R.string.single_https),
+                    Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    color = Frame.colors.error, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(FrameShapes.pill)
+                    .background(Brush.verticalGradient(listOf(Color(0xFF222327), Frame.colors.download)))
+                    .framePressable { submit(url) }, verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center) {
+                    Icon(Icons.Outlined.FileDownload, null, Modifier.size(22.dp), tint = Frame.colors.onDownload)
+                    Spacer(Modifier.width(10.dp))
+                    Text(context.getString(R.string.download), color = Frame.colors.onDownload,
+                        style = MaterialTheme.typography.labelLarge)
+                }
             }
+            Spacer(Modifier.height(16.dp))
         }
         Column(Modifier.padding(horizontal = contentGutter)) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 64.dp)
-                    .frameSurface(shape = FrameShapes.control)
-                    .padding(end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Action(Icons.Outlined.Link, context.getString(R.string.paste_clipboard)) {
-                    clipboard.getText()?.text?.let(change)
-                }
-                BasicTextField(
-                    url,
-                    change,
-                    Modifier.weight(1f).focusRequester(linkFocus),
-                    singleLine = true,
-                    cursorBrush = SolidColor(colors.primary),
-                    textStyle = TextStyle(color = colors.onSurface, fontSize = 15.sp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions =
-                        KeyboardActions(
-                            onGo = {
-                                keyboard?.hide()
-                                if (url.isNotBlank()) resolve()
-                            }
-                        ),
-                    decorationBox = { field ->
-                        Box {
-                            if (url.isEmpty())
-                                Label(context.getString(R.string.paste_link), 15, true)
-                            field()
-                        }
-                    },
-                )
-                Box(Modifier.size(48.dp).clip(FrameShapes.control).background(if (url.isNotBlank()) Frame.colors.ink else Frame.colors.raised)) {
-                    IconButton(enabled = url.isNotBlank(), onClick = {
-                        keyboard?.hide()
-                        resolve()
-                    }) { Icon(Icons.Outlined.ChevronRight, context.getString(R.string.select_format), tint = if (url.isNotBlank()) Frame.colors.onInk else Frame.colors.muted) }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    Icons.Outlined.PlayArrow to R.string.video,
-                    Icons.Outlined.MusicNote to R.string.audio,
-                    Icons.Outlined.Layers to R.string.sand_playlist,
-                    Icons.Outlined.HighQuality to R.string.sand_quality,
-                ).forEachIndexed { index, (icon, label) ->
-                    Column(
-                        Modifier.weight(1f).heightIn(min = 92.dp)
-                            .frameSurface()
-                            .clickable {
-                                if (url.isBlank()) {
-                                    linkFocus.requestFocus()
-                                    keyboard?.show()
-                                } else {
-                                    keyboard?.hide()
-                                    quick(index)
-                                }
-                            }.padding(horizontal = 2.dp, vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(icon, null, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text(context.getString(label), style = MaterialTheme.typography.bodySmall,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            fontWeight = FontWeight.Medium)
+            available.first?.let { last ->
+                Box(Modifier.fillMaxWidth().aspectRatio(1.55f).clip(RoundedCornerShape(24.dp))
+                    .clickable { play(last) }) {
+                    Art(last, Modifier.fillMaxSize(), corner = 24.dp)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        0f to Color.Transparent, .35f to Color.Transparent, .74f to Color.Black.copy(alpha = .78f),
+                        1f to Color.Black.copy(alpha = .90f))))
+                    Box(Modifier.align(Alignment.Center).size(50.dp).clip(FrameShapes.pill)
+                        .background(Color.Black.copy(alpha = .66f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.PlayArrow, context.getString(R.string.play), tint = Color.White)
                     }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-            Section(context.getString(R.string.continue_watching), click = history)
-            val last = items.filter { it.played > 0 }.maxByOrNull { it.played }
-            if (last == null) Notice(context.getString(R.string.continue_empty))
-            else
-                Box(
-                    Modifier.fillMaxWidth()
-                        .aspectRatio(353f / 214f)
-                        .clip(FrameShapes.card)
-                        .clickable { play(last) }
-                ) {
-                    Art(last, Modifier.fillMaxSize(), corner = 20.dp)
-                    Box(
-                        Modifier.fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = .86f))
-                                )
-                            )
-                    )
-                    Icon(
-                        Icons.Outlined.PlayCircleOutline,
-                        context.getString(R.string.continue_action),
-                        Modifier.size(44.dp).align(Alignment.Center),
-                        tint = Color.White,
-                    )
-                    Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                        Text(last.title, color = Color.White, maxLines = 2)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            val format =
-                                if (last.video && last.height > 0) "${last.height}p"
-                                else last.fileName.substringAfterLast('.').uppercase()
-                            Text(
-                                format + " · " + bytes(last.bytes),
-                                color = Color.LightGray,
-                                fontSize = 12.sp,
-                            )
-                            Text(time(last.duration), color = Color.LightGray, fontSize = 12.sp)
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp)) {
+                        Text(context.getString(if (last.video) R.string.continue_watching else R.string.continue_listening),
+                            color = Color.White, style = MaterialTheme.typography.titleLarge)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(last.title, Modifier.weight(1f), color = Color.White, maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(time(last.duration), color = Color.White, style = MaterialTheme.typography.bodySmall)
                         }
                         Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = {
-                                (last.position.toFloat() / last.duration.coerceAtLeast(1)).coerceIn(
-                                    0f,
-                                    1f,
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                            color = Frame.colors.clay,
-                            trackColor = Frame.colors.line,
-                        )
+                        LinearProgressIndicator(progress = { (last.position.toFloat() /
+                            last.duration.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(4.dp), color = Color.White,
+                            trackColor = Color.White.copy(alpha = .35f))
                     }
                 }
-            Spacer(Modifier.height(24.dp))
-            Section(context.getString(R.string.recent), click = library)
-            if (items.isEmpty()) Notice(context.getString(R.string.library_empty))
-            items.take(2).forEach { item ->
-                MediaRow(item, { play(item) }) {
-                    Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) {
-                        actions(item)
+            }
+            if (available.second.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                Section(context.getString(R.string.recent), click = library)
+                available.second.forEach { item ->
+                    MediaRow(item, { play(item) }) {
+                        Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { actions(item) }
                     }
                 }
             }
@@ -240,7 +176,8 @@ fun Library(
     delete: (List<Media>) -> Unit,
 ) {
     val context = LocalContext.current
-    var search by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var sort by rememberSaveable { mutableIntStateOf(0) }
@@ -251,24 +188,42 @@ fun Library(
         selected = ArrayList(if (id in selected) selected - id else selected + id)
     }
     androidx.activity.compose.BackHandler(selected.isNotEmpty()) { selected = arrayListOf() }
-    val visible =
-        remember(items, history, filter, query, sort, favorites) {
-            items
-                .filter {
-                    (!history || it.played > 0) &&
-                        (!favorites || it.favorite) &&
-                        it.title.contains(query, true) &&
-                        (filter == 0 || (filter == 1) == it.video)
-                }
-                .let { list ->
-                    when {
-                        history -> list.sortedByDescending { it.played }
-                        sort == 1 -> list.sortedBy { it.title.lowercase() }
-                        sort == 2 -> list.sortedByDescending { it.bytes }
-                        else -> list
-                    }
-                }
+    val visible by produceState<List<Media>>(emptyList(), items, history, filter, query, sort, favorites) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val comparator = when {
+                history -> compareByDescending<Media> { it.played }
+                sort == 1 -> compareBy<Media> { it.title.lowercase(java.util.Locale.ROOT) }
+                sort == 2 -> compareByDescending<Media> { it.bytes }
+                else -> compareByDescending<Media> { it.created }
+            }.thenBy { it.id }
+            items.filter { item ->
+                (!history || item.played > 0) && (!favorites || item.favorite) &&
+                    item.title.contains(query.trim(), ignoreCase = true) && (filter == 0 || (filter == 1) == item.video)
+            }.sortedWith(comparator)
         }
+    }
+    val listState = rememberLazyListState()
+    var anchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var anchorOffset by rememberSaveable { mutableIntStateOf(0) }
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible.isNotEmpty() && !restored) {
+            val index = visible.indexOfFirst { it.id == anchor }
+            if (index >= 0) listState.scrollToItem(index, anchorOffset)
+            restored = true
+        }
+        if (items.isNotEmpty() && selected.isNotEmpty()) {
+            val valid = items.mapTo(HashSet()) { it.id }
+            selected = ArrayList(selected.filter { it in valid })
+        }
+    }
+    LaunchedEffect(restored) {
+        if (restored) snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String to listState.firstVisibleItemScrollOffset
+        }.collect { (id, offset) ->
+            if (id != null) { anchor = id; anchorOffset = offset }
+        }
+    }
     Column(Modifier.fillMaxSize().platinumWave(hero = false).padding(horizontal = contentGutter)) {
         Heading(
             if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
@@ -285,10 +240,6 @@ fun Library(
                     selected = arrayListOf()
                 }
             } else {
-                Action(Icons.Outlined.Search, context.getString(R.string.search)) {
-                    search = !search
-                    if (!search) query = ""
-                }
                 Box {
                     Action(Icons.Outlined.MoreVert, context.getString(R.string.library_options)) {
                         menu = true
@@ -328,14 +279,21 @@ fun Library(
                 }
             }
         }
-        if (search)
-            OutlinedTextField(
-                query,
-                { query = it },
-                Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text(context.getString(R.string.search_title)) },
-            )
+        if (!history) {
+            OutlinedTextField(value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                shape = FrameShapes.pill, singleLine = true,
+                placeholder = { Text(context.getString(R.string.search_title)) },
+                leadingIcon = {
+                    Action(Icons.Outlined.Search, context.getString(R.string.search)) {
+                        if (query.isNotEmpty()) { query = ""; keyboard?.hide() }
+                        else { searchFocus.requestFocus(); keyboard?.show() }
+                    }
+                }, trailingIcon = if (query.isEmpty()) null else ({
+                    Action(Icons.Outlined.Close, context.getString(R.string.clear_search)) { query = "" }
+                }))
+            Spacer(Modifier.height(12.dp))
+        }
         Segments(
             listOf(
                 context.getString(R.string.all),
@@ -373,41 +331,35 @@ fun Library(
                 }
             }
         } else
-            LazyVerticalGrid(
-                GridCells.Fixed(if (LocalDensity.current.fontScale > 1.3f) 1 else 2),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 16.dp)) {
                 items(visible, key = { it.id }) { item ->
-                    Box(
-                        Modifier.fillMaxWidth().aspectRatio(171f / 220f)
-                            .clip(FrameShapes.card)
-                            .combinedClickable(
-                                onClick = { if (selected.isEmpty()) play(item, visible) else toggle(item.id) },
-                                onLongClick = { toggle(item.id) },
-                            )
-                    ) {
-                        Art(item, Modifier.fillMaxSize(), corner = 20.dp)
-                        Box(Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xe6201912)))
-                        ))
-                        if (item.id in selected) {
-                            Icon(Icons.Outlined.CheckCircle, context.getString(R.string.media_selected),
-                                Modifier.align(Alignment.TopEnd).padding(12.dp).size(24.dp), tint = Color(0xfffff9f2))
-                        } else {
-                            IconButton(onClick = { actions(item) }, modifier = Modifier.align(Alignment.TopEnd).size(48.dp)) {
-                                Icon(Icons.Outlined.MoreVert, context.getString(R.string.file_actions), tint = Color(0xfffff9f2))
-                            }
+                    val checked = item.id in selected
+                    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp)
+                        .clip(FrameShapes.control)
+                        .background(if (checked) Frame.colors.raised else Color.Transparent)
+                        .combinedClickable(
+                            onClick = { if (selected.isEmpty()) play(item, visible) else toggle(item.id) },
+                            onLongClick = { toggle(item.id) })
+                        .semantics { if (selected.isNotEmpty()) this.selected = checked }
+                        .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Art(item, if (item.video) Modifier.size(64.dp, 48.dp) else Modifier.size(52.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium, color = Frame.colors.text)
+                            Text(item.fileName.substringAfterLast('.').uppercase() + " · " + time(item.duration) +
+                                " · " + bytes(item.bytes), style = MaterialTheme.typography.bodySmall,
+                                color = Frame.colors.muted)
                         }
-                        Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                            Text(item.title, color = Color(0xfffff9f2), fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium, maxLines = 2,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(4.dp))
-                            Text(item.fileName.substringAfterLast('.').uppercase() + " · " + time(item.duration),
-                                color = FrameLight.onInk, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                        }
+                        if (checked) Icon(Icons.Outlined.CheckCircle, context.getString(R.string.selected_item),
+                            tint = Frame.colors.ink)
+                        else if (item.favorite) Icon(Icons.Outlined.Favorite, context.getString(R.string.favorites),
+                            modifier = Modifier.size(18.dp), tint = Frame.colors.muted)
+                        if (selected.isEmpty())
+                            Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { actions(item) }
                     }
+                    HorizontalDivider(color = Frame.colors.line)
                 }
             }
     }

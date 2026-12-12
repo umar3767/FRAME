@@ -254,7 +254,7 @@ fun MediaRow(item: Media, play: () -> Unit, menu: @Composable () -> Unit = {}) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Art(item, Modifier.size(68.dp))
+        Art(item, if (item.video) Modifier.size(64.dp, 48.dp) else Modifier.size(52.dp))
         Column(Modifier.weight(1f)) {
             Label(item.title)
             Label(item.fileName.substringAfterLast('.').uppercase() + " · " + time(item.duration) + " · " + bytes(item.bytes), 12, true)

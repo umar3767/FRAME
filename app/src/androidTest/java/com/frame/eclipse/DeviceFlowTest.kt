@@ -241,7 +241,9 @@ class DeviceFlowTest {
     }
 
     @Test
-    fun measureTwentyTabTransitions() {
+    fun measureTwentyTabTransitions() = runBlocking {
+        val fixture = importFixture("visual.mp4", "Проверка переходов")
+        app.db.catalog().position(fixture.id, 3500, System.currentTimeMillis())
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         val dir = "/sdcard/Download/frame-qa"
         try {
@@ -284,6 +286,7 @@ class DeviceFlowTest {
             assertTrue("Empty transition recording", fileSize > 1024)
         } finally {
             scenario.close()
+            app.media.delete(fixture)
         }
     }
 

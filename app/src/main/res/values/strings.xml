@@ -256,4 +256,8 @@
   <string name="recover_local">Сохранить в медиатеке FRAME</string>
   <string name="recover_local_detail">Файл «%1$s» будет сохранён в памяти FRAME. В выбранной ранее папке могла остаться неполная копия.</string>
   <string name="track_integrity_failed">Контрольная сумма файла не совпала с указанной источником. Повторите загрузку.</string>
+  <string name="continue_listening">Продолжить прослушивание</string>
+  <string name="clear_link">Очистить ссылку</string>
+  <string name="clear_search">Очистить поиск</string>
+  <string name="selected_item">Выбрано</string>
 </resources>

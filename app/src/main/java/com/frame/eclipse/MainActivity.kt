@@ -453,19 +453,11 @@ class MainActivity : ComponentActivity() {
                                                         items,
                                                         url,
                                                         { url = it },
-                                                        { inspect(url) },
+                                                        { inspect(it) },
                                                         { route = "settings" },
                                                         { tab = 1 },
-                                                        { route = "history" },
                                                         { launchPlayer(it) },
                                                         { menuId = it.id },
-                                                        quick = { index ->
-                                                            inspect(url, when (index) {
-                                                                0 -> false
-                                                                1 -> true
-                                                                else -> null
-                                                            })
-                                                        },
                                                     )
                                                 1 ->
                                                     Library(
