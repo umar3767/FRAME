@@ -577,25 +577,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             if (route.isEmpty() || route == "history") {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = contentGutter, vertical = 8.dp)
-                                        .height(64.dp).frameSurface().padding(8.dp).selectableGroup(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    listOf(Icons.Outlined.Home, Icons.Outlined.FolderOpen, Icons.Outlined.FileDownload)
-                                        .forEachIndexed { i, icon ->
-                                            val active = tab == i
-                                            Box(Modifier.weight(1f).height(48.dp).clip(FrameShapes.control)
-                                                .then(if (active) Modifier.background(com.frame.eclipse.ui.Frame.colors.raised) else Modifier)
-                                                .selectable(active, role = Role.Tab) { route = ""; tab = i },
-                                                contentAlignment = Alignment.Center) {
-                                                Icon(icon, listOf(getString(R.string.home), getString(R.string.library),
-                                                    getString(R.string.downloads))[i],
-                                                    tint = colors.onSurface,
-                                                    modifier = Modifier.size(24.dp))
-                                            }
-                                        }
+                                PlatinumNavigation(if (route == "history") 1 else tab) { index ->
+                                    route = ""
+                                    tab = index
                                 }
                             }
                         }

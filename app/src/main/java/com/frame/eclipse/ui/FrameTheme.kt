@@ -138,35 +138,46 @@ object FrameSpace { // 4/8 grid
 
 /* ───────────── 4. MOTION (from the Figma handoff contract) ───────────── */
 object FrameMotion {
-    const val PressDown = 80
-    const val PressUp = 120
-    const val Selection = 160
-    const val Controls = 180
+    const val PressDown = 90
+    const val PressUp = 180
+    const val Selection = 180
+    const val Controls = 160
+    const val Navigation = 280
     const val Tab = 220
     const val Menu = 240
-    const val Sheet = 260
-    const val Player = 320
-    val Ease = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    const val PressScale = 0.985f
-    const val PressAlpha = 0.86f
+    const val Sheet = 300
+    const val Player = 360
+    val Ease = CubicBezierEasing(0.2f, .75f, .2f, 1f)
+    const val PressScale = .97f
+    const val PressAlpha = .93f
+}
+
+private val LocalReducedMotion = staticCompositionLocalOf<Boolean?> { null }
+
+@Composable
+private fun observeReducedMotion(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    fun disabled() = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    val state = remember(resolver) { androidx.compose.runtime.mutableStateOf(disabled()) }
+    androidx.compose.runtime.DisposableEffect(resolver) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { state.value = disabled() }
+        }
+        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        state.value = disabled()
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return state.value
 }
 
 @Composable
-fun rememberReducedMotion(): Boolean {
-    val ctx = LocalContext.current
-    return remember {
-        Settings.Global.getFloat(
-            ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f
-        ) == 0f
-    }
-}
+fun rememberReducedMotion(): Boolean = LocalReducedMotion.current ?: observeReducedMotion()
 
-/** Press feedback: scale .985 + alpha .86, no bounce. */
 fun Modifier.framePressable(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val reduce = rememberReducedMotion()
-    val ms = if (pressed) FrameMotion.PressDown else FrameMotion.PressUp
+    val ms = if (reduce) 0 else if (pressed) FrameMotion.PressDown else FrameMotion.PressUp
     val pressScale by animateFloatAsState(
         targetValue = if (pressed && !reduce) FrameMotion.PressScale else 1f,
         animationSpec = tween(ms, easing = FrameMotion.Ease), label = "pressScale",
@@ -252,7 +263,7 @@ fun FrameTheme(
             onError = c.onInk, errorContainer = c.raised, onErrorContainer = c.error,
         )
     }
-    CompositionLocalProvider(LocalFrameColors provides c) {
+    CompositionLocalProvider(LocalFrameColors provides c, LocalReducedMotion provides observeReducedMotion()) {
         MaterialTheme(
             colorScheme = scheme,
             typography = FrameTypography,

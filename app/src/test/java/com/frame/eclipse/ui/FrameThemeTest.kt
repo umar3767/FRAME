@@ -50,10 +50,10 @@ class FrameThemeTest {
     }
 
     @Test fun compatibilityMotionUsesApprovedContract() {
-        assertEquals(listOf(80, 120, 160, 180, 220, 240, 260, 320),
+        assertEquals(listOf(90, 180, 180, 160, 220, 240, 300, 360),
             listOf(Motion.pressDown, Motion.pressUp, Motion.selection, Motion.controls,
                 Motion.tab, Motion.menu, Motion.sheet, Motion.player))
-        assertEquals(0.985f, FrameMotion.PressScale, 0f)
-        assertEquals(0.86f, FrameMotion.PressAlpha, 0f)
+        assertEquals(0.97f, FrameMotion.PressScale, 0f)
+        assertEquals(0.93f, FrameMotion.PressAlpha, 0f)
     }
 }
