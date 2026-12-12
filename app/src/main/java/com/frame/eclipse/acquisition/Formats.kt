@@ -38,6 +38,9 @@ internal data class StreamFormat(
         get() = videoCodec.startsWith("avc") || videoCodec.startsWith("h264")
 
     companion object {
+        fun defaultTier(available: Set<Int>, preferred: Int): Int? =
+            available.filter { it <= preferred }.maxOrNull()
+
         fun audio(formats: List<StreamFormat>, preferAac: Boolean): StreamFormat? =
             formats
                 .filter { it.hasAudio }

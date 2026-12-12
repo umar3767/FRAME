@@ -31,6 +31,7 @@ fun FormatSheet(
     close: () -> Unit,
     resolve: suspend (String) -> List<Source> = app.engine::inspect,
     preferredAudio: Boolean? = null,
+    preferredHeight: Int = 1080,
     confirm: (List<Source>, Int?) -> Unit,
 ) {
     var sources by remember(url) { mutableStateOf(emptyList<Source>()) }
@@ -47,12 +48,9 @@ fun FormatSheet(
     fun apply(list: List<Source>) {
         require(list.isNotEmpty())
         chosen = list
-        quality =
-            list
-                .map { it.choices.map { c -> c.height }.toSet() }
-                .reduce { a, b -> a intersect b }
-                .maxOrNull()
-        audio = (preferredAudio == true || quality == null) && list.all { it.audio }
+        val common = list.map { item -> item.choices.map { it.height }.toSet() }.reduce { a, b -> a intersect b }
+        quality = com.frame.eclipse.acquisition.StreamFormat.defaultTier(common, preferredHeight)
+        audio = (preferredAudio == true || common.isEmpty()) && list.all { it.audio }
     }
     LaunchedEffect(url, sequence) {
         processing = true

@@ -11,6 +11,14 @@ class FormatsTest {
     private val audio =
         StreamFormat("aac", "https://example.org/a", "m4a", 0, "none", "mp4a", 128.0, 100L)
 
+    @Test fun qualityDefaultRespectsSharedAvailableTiersAndUserCeiling() {
+        val common = setOf(2160, 720, 480)
+        assertEquals(720, StreamFormat.defaultTier(common, 1080))
+        assertEquals(480, StreamFormat.defaultTier(common, 480))
+        assertNull(StreamFormat.defaultTier(setOf(1440, 2160), 1080))
+        assertNull(StreamFormat.defaultTier(emptySet(), 1080))
+    }
+
     @Test fun confirmedTracksSurviveRankingChangesAndRejectReplacedCodecs() {
         val portrait = video.copy(width = 1080, height = 1920, nominalHeight = 1080)
         val first = StreamFormat.choices(listOf(portrait, audio)).single()

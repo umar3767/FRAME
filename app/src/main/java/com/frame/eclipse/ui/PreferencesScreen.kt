@@ -46,6 +46,11 @@ fun PreferencesScreen(
     var updateCheck by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var notificationsEnabled by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(context) {
+        notificationsEnabled = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose { }
+    }
     val licenseFiles = remember {
         mapOf(
             "AndroidX, Kotlin, OkHttp" to "Apache-2.0.txt",
@@ -148,6 +153,13 @@ fun PreferencesScreen(
                         })
                     }
                 }
+                SandDetailRow(context.getString(R.string.default_quality),
+                    "${state[Preferences.preferredHeight] ?: 1080}p") { sheet = "quality" }
+                SandDetailRow(context.getString(R.string.system_notifications),
+                    context.getString(if (notificationsEnabled) R.string.enabled_value else R.string.disabled_value)) {
+                    context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }
                 Spacer(Modifier.height(32.dp))
                 SandSectionLabel(context.getString(R.string.sand_storage_group))
                 SandDetailRow(context.getString(R.string.download_folder),
@@ -165,6 +177,12 @@ fun PreferencesScreen(
             }
             context.getString(R.string.appearance) -> {
                 SandSectionLabel(context.getString(R.string.sand_theme))
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(context.getString(R.string.haptic_feedback), Modifier.weight(1f))
+                    Switch(state[Preferences.haptics] ?: true, { enabled ->
+                        scope.launch { app.prefs.set(Preferences.haptics, enabled) }
+                    })
+                }
                 val mode = state[Preferences.theme] ?: "system"
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf("system" to R.string.system_theme, "dark" to R.string.dark_theme, "light" to R.string.light_theme)
@@ -343,6 +361,11 @@ fun PreferencesScreen(
             ) {
                 if (it == context.getString(R.string.pick_folder)) picker.launch(null)
                 else scope.launch { app.prefs.set(Preferences.destination, "") }
+            }
+        "quality" -> Choices(context.getString(R.string.default_quality),
+            listOf(144, 240, 360, 480, 720, 1080, 1440, 2160).map { "${it}p" }, { sheet = "" },
+            selected = "${state[Preferences.preferredHeight] ?: 1080}p") {
+                scope.launch { app.prefs.set(Preferences.preferredHeight, it.removeSuffix("p").toInt()) }
             }
         "seek" ->
             Choices(

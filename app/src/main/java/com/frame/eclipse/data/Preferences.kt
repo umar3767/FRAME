@@ -9,6 +9,8 @@ private val Context.settings by preferencesDataStore("frame")
 class Preferences(private val context: Context) {
     companion object {
         val theme = stringPreferencesKey("theme")
+        val preferredHeight = intPreferencesKey("preferred_height")
+        val haptics = booleanPreferencesKey("haptics")
         val wifi = booleanPreferencesKey("wifi")
         val seek = intPreferencesKey("seek")
         val hold = floatPreferencesKey("hold")

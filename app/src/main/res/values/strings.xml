@@ -260,4 +260,9 @@
   <string name="clear_link">Очистить ссылку</string>
   <string name="clear_search">Очистить поиск</string>
   <string name="selected_item">Выбрано</string>
+  <string name="default_quality">Качество по умолчанию</string>
+  <string name="system_notifications">Системные уведомления</string>
+  <string name="enabled_value">Включены</string>
+  <string name="disabled_value">Выключены</string>
+  <string name="haptic_feedback">Тактильный отклик</string>
 </resources>

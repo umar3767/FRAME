@@ -381,7 +381,7 @@ class MainActivity : ComponentActivity() {
                     completed != null &&
                         lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
                 ) {
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    if (prefs[Preferences.haptics] != false) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     notify(getString(R.string.completed_media, completed.title))
                 }
             }
@@ -600,7 +600,8 @@ class MainActivity : ComponentActivity() {
                 }
                 review?.let { link ->
                     key(link) {
-                        FormatSheet(app, link, { review = null }, preferredAudio = reviewAudio) { sources, height ->
+                        FormatSheet(app, link, { review = null }, preferredAudio = reviewAudio,
+                            preferredHeight = prefs[Preferences.preferredHeight] ?: 1080) { sources, height ->
                             val dest = prefs[Preferences.destination]?.ifBlank { null }
                             review = null
                             enqueue(
