@@ -34,6 +34,7 @@ import com.frame.eclipse.MainActivity
 import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import com.frame.eclipse.domain.Rules
+import com.frame.eclipse.playback.PlayerPositions
 import kotlin.math.abs
 import kotlinx.coroutines.*
 
@@ -63,6 +64,7 @@ fun VideoScreen(
                 .setAudioAttributes(AudioAttributes.DEFAULT, true)
                 .build()
         }
+    val positions = remember(player) { PlayerPositions(player, app) }
     fun media(): MediaItem {
         val builder =
             MediaItem.Builder()
@@ -121,7 +123,7 @@ fun VideoScreen(
         if (player.currentMediaItem != null) {
             restored = anchor
             position = restored
-            app.savePosition(item.id, restored)
+            positions.checkpoint()
         }
     }
 
@@ -167,7 +169,7 @@ fun VideoScreen(
             error = player.playerError?.let { activity.getString(R.string.video_failed) }
             val now = android.os.SystemClock.elapsedRealtime()
             if (playing && now - lastSave >= 5000) {
-                app.db.catalog().position(item.id, position, System.currentTimeMillis())
+                positions.checkpoint()
                 lastSave = now
             }
             delay(220)
@@ -191,6 +193,7 @@ fun VideoScreen(
                 playing = isPlaying
             }
         }
+        player.addListener(positions)
         player.addListener(playbackListener)
         val lockReceiver =
             object : BroadcastReceiver() {
@@ -211,6 +214,7 @@ fun VideoScreen(
             activity.unregisterReceiver(lockReceiver)
             player.removeListener(playbackListener)
             pauseVideo()
+            player.removeListener(positions)
             player.release()
         }
     }

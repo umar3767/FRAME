@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -30,6 +32,14 @@ import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import com.frame.eclipse.playback.AudioService
 import kotlinx.coroutines.delay
+
+private data class AudioControls(val playing: Boolean, val hasNext: Boolean, val repeat: Int, val shuffle: Boolean)
+
+@Composable
+internal fun platinumSatin(): Brush = remember {
+    Brush.linearGradient(0f to Color(0xFFF5F5F7), .40f to Color(0xFFB9BAC0),
+        .68f to Color(0xFF77787D), 1f to Color(0xFFC3C4C9))
+}
 
 @Composable
 fun AudioScreen(
@@ -116,17 +126,16 @@ fun AudioScreen(
             )
             Action(Icons.Outlined.MoreVert, context.getString(R.string.file_actions)) { eqRequest++; sheet = "more" }
         }
-        val coverSize = if (sheet == "more") 234.dp else 297.dp
-        Spacer(Modifier.height(if (sheet == "more") 12.dp else 40.dp))
-        Box(Modifier.widthIn(max = coverSize).fillMaxWidth().aspectRatio(1f)
-            .clip(FrameShapes.card)
+        Spacer(Modifier.height(20.dp))
+        Box(Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f)
+            .clip(RoundedCornerShape(26.dp))
             .semantics {
                 customActions = listOf(
                     CustomAccessibilityAction(context.getString(R.string.seek_back)) { seekBy(-1) },
                     CustomAccessibilityAction(context.getString(R.string.seek_forward)) { seekBy(1) },
                 )
             }, contentAlignment = Alignment.Center) {
-            Art(item, Modifier.fillMaxSize(), corner = 20.dp)
+            Art(item, Modifier.fillMaxSize(), corner = 26.dp)
             Row(Modifier.matchParentSize()) {
                 listOf(-1, 1).forEach { direction ->
                     Box(Modifier.weight(1f).fillMaxHeight().pointerInput(item.id, seekStep, controller) {
@@ -137,11 +146,12 @@ fun AudioScreen(
             if (feedback.isNotEmpty()) Text(feedback, color = palette.onInk,
                 modifier = Modifier.background(palette.ink, FrameShapes.control).padding(FrameSpace.md))
         }
-        Spacer(Modifier.height(if (sheet == "more") 16.dp else 36.dp))
-        Text(item.title, style = MaterialTheme.typography.headlineMedium, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(24.dp))
+        Text(item.title, style = MaterialTheme.typography.headlineMedium, fontSize = 24.sp, color = ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
-        Text(item.mime.substringAfter('/').uppercase() + " · " + bytes(item.bytes), style = MaterialTheme.typography.bodySmall, color = muted)
-        Spacer(Modifier.height(64.dp))
+        val format = if (item.mime == "audio/mpeg") "MP3" else item.mime.substringAfter('/').uppercase()
+        Text(if (item.duration > 0) "$format · ${time(item.duration)}" else format, style = MaterialTheme.typography.bodySmall, color = muted)
+        Spacer(Modifier.height(24.dp))
         Timeline(
             drag ?: pos.coerceIn(0, item.duration).toFloat(),
             { drag = it },
@@ -157,65 +167,38 @@ fun AudioScreen(
             Text(time(item.duration), fontSize = 12.sp, color = muted)
         }
         Spacer(Modifier.height(20.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            key(status) {
-                Action(
-                    Icons.Outlined.Shuffle,
-                    if (controller.shuffleModeEnabled) context.getString(R.string.shuffle_off)
-                    else context.getString(R.string.shuffle_on),
-                ) {
-                    controller.shuffleModeEnabled = !controller.shuffleModeEnabled
-                }
-                Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous)) {
-                    controller.seekToPrevious()
-                }
-                val wantsPlayback = controller.playWhenReady
-                val transportLabel = context.getString(
-                    if (wantsPlayback) R.string.pause_playback else R.string.play
-                )
-                Box(
-                    Modifier.size(75.dp).clip(FrameShapes.pill).background(palette.ink)
-                        .framePressable {
-                            if (controller.playWhenReady) controller.pause() else controller.play()
-                        }.semantics {
-                            role = androidx.compose.ui.semantics.Role.Button
-                            contentDescription = transportLabel
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (wantsPlayback) Icons.Outlined.Pause
-                        else Icons.Outlined.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(25.dp),
-                        tint = palette.onInk,
-                    )
-                }
-                Action(
-                    Icons.Outlined.SkipNext,
-                    context.getString(R.string.next),
-                    controller.hasNextMediaItem(),
-                ) {
-                    controller.seekToNextMediaItem()
-                }
-                Action(
-                    if (controller.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne
-                    else Icons.Outlined.Repeat,
-                    context.getString(R.string.repeat_action),
-                ) {
-                    controller.repeatMode = (controller.repeatMode + 1) % 3
-                    notify(
-                        listOf(
-                            context.getString(R.string.repeat_off),
-                            context.getString(R.string.repeat_one),
-                            context.getString(R.string.repeat_all),
-                        )[controller.repeatMode]
-                    )
-                }
+        val controls = remember(controller, status) {
+            AudioControls(controller.playWhenReady, controller.hasNextMediaItem(), controller.repeatMode,
+                controller.shuffleModeEnabled)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically) {
+            Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous)) { controller.seekToPrevious() }
+            val transportLabel = context.getString(if (controls.playing) R.string.pause_playback else R.string.play)
+            Box(Modifier.size(84.dp).clip(FrameShapes.pill).background(platinumSatin())
+                .framePressable { if (controller.playWhenReady) controller.pause() else controller.play() }
+                .semantics { role = androidx.compose.ui.semantics.Role.Button; contentDescription = transportLabel },
+                contentAlignment = Alignment.Center) {
+                Icon(if (controls.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null,
+                    Modifier.size(34.dp), tint = Color(0xFF17181B))
+            }
+            Action(Icons.Outlined.SkipNext, context.getString(R.string.next), controls.hasNext) {
+                controller.seekToNextMediaItem()
+            }
+        }
+        val repeatNames = listOf(R.string.repeat_off, R.string.repeat_one, R.string.repeat_all)
+        val repeatLabel = context.getString(repeatNames[controls.repeat])
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)) {
+            Action(Icons.Outlined.Shuffle, context.getString(if (controls.shuffle) R.string.shuffle_off else R.string.shuffle_on),
+                modifier = Modifier.semantics { selected = controls.shuffle },
+                tint = if (controls.shuffle) ink else muted) { controller.shuffleModeEnabled = !controls.shuffle }
+            Action(if (controls.repeat == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
+                context.getString(R.string.repeat_action),
+                modifier = Modifier.semantics { selected = controls.repeat != Player.REPEAT_MODE_OFF; stateDescription = repeatLabel },
+                tint = if (controls.repeat != Player.REPEAT_MODE_OFF) ink else muted) {
+                val next = (controls.repeat + 1) % repeatNames.size
+                controller.repeatMode = next
+                notify(context.getString(repeatNames[next]))
             }
         }
         Spacer(Modifier.height(32.dp))

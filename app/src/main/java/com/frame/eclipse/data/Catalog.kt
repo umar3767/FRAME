@@ -215,8 +215,8 @@ interface Catalog {
 
     @Insert suspend fun add(media: Media)
 
-    @Query("UPDATE media SET position=:ms, played=:at WHERE id=:id")
-    suspend fun position(id: String, ms: Long, at: Long)
+    @Query("UPDATE media SET position=:ms, played=COALESCE(:at, played) WHERE id=:id")
+    suspend fun position(id: String, ms: Long, at: Long?)
 
     @Query("UPDATE media SET favorite=NOT favorite WHERE id=:id") suspend fun favorite(id: String)
 

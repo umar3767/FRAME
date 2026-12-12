@@ -55,11 +55,9 @@ internal fun MiniAudio(item: Media, playing: Boolean, position: Long, hasNext: B
                         maxLines = 1, color = c.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            val satin = remember { Brush.linearGradient(0f to Color(0xFFF5F5F7), .40f to Color(0xFFB9BAC0),
-                .68f to Color(0xFF77787D), 1f to Color(0xFFC3C4C9)) }
             Action(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                 stringResource(if (playing) R.string.pause_playback else R.string.play),
-                modifier = Modifier.clip(FrameShapes.pill).background(satin), tint = Color(0xFF17181B), onClick = toggle)
+                modifier = Modifier.clip(FrameShapes.pill).background(platinumSatin()), tint = Color(0xFF17181B), onClick = toggle)
             Action(Icons.Outlined.SkipNext, stringResource(R.string.next), enabled = hasNext, onClick = next)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).clip(FrameShapes.pill).background(c.track)) {

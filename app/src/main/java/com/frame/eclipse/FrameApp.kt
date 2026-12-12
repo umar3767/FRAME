@@ -39,8 +39,16 @@ class FrameApp : Application() {
         }
     }
 
-    fun savePosition(id: String, ms: Long) {
-        storageScope.launch { db.catalog().position(id, ms, System.currentTimeMillis()) }
+    private var lastPositionWrite: Job? = null
+
+    @androidx.annotation.MainThread
+    internal fun savePosition(id: String, ms: Long, meaningful: Boolean) {
+        val previous = lastPositionWrite
+        val playedAt = if (meaningful) System.currentTimeMillis() else null
+        lastPositionWrite = storageScope.launch {
+            previous?.join()
+            db.catalog().position(id, ms, playedAt)
+        }
     }
 
     internal val completions by lazy { CompletionDispatcher(this) }

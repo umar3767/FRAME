@@ -34,9 +34,7 @@ class AudioService : MediaSessionService() {
         const val EQ = "frame.eq"
     }
 
-    private fun remember(id: String?, position: Long) {
-        if (id != null) app.savePosition(id, position.coerceAtLeast(0))
-    }
+    private lateinit var positions: PlayerPositions
 
     override fun onCreate() {
         super.onCreate()
@@ -53,23 +51,10 @@ class AudioService : MediaSessionService() {
                 .setSeekForwardIncrementMs(10000)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build()
+        positions = PlayerPositions(player, app)
+        player.addListener(positions)
         player.addListener(
             object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    if (player.playbackState != Player.STATE_IDLE)
-                        remember(player.currentMediaItem?.mediaId, player.currentPosition)
-                }
-
-                override fun onPositionDiscontinuity(
-                    oldPosition: Player.PositionInfo,
-                    newPosition: Player.PositionInfo,
-                    reason: Int,
-                ) {
-                    if (oldPosition.mediaItem?.mediaId != newPosition.mediaItem?.mediaId)
-                        remember(oldPosition.mediaItem?.mediaId, oldPosition.positionMs)
-                    remember(newPosition.mediaItem?.mediaId, newPosition.positionMs)
-                }
-
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     equalizer?.release()
                     equalizer = null
@@ -223,7 +208,7 @@ class AudioService : MediaSessionService() {
             while (isActive) {
                 delay(5000)
                 if (player.isPlaying)
-                    remember(player.currentMediaItem?.mediaId, player.currentPosition)
+                    positions.checkpoint()
             }
         }
     }
@@ -237,6 +222,8 @@ class AudioService : MediaSessionService() {
     override fun onDestroy() {
         sleepJob?.cancel()
         equalizer?.release()
+        positions.checkpoint()
+        player.removeListener(positions)
         session.release()
         player.release()
         scope.cancel()
