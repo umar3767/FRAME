@@ -39,6 +39,8 @@ class FrameApp : Application() {
         }
     }
 
+    internal val playbackOwner = com.frame.eclipse.playback.PlaybackOwner()
+
     private var lastPositionWrite: Job? = null
 
     @androidx.annotation.MainThread

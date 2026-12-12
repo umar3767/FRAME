@@ -34,6 +34,7 @@ class AudioService : MediaSessionService() {
         const val EQ = "frame.eq"
     }
 
+    private val pauseForVideo: () -> Unit = { player.pause() }
     private lateinit var positions: PlayerPositions
 
     override fun onCreate() {
@@ -51,6 +52,7 @@ class AudioService : MediaSessionService() {
                 .setSeekForwardIncrementMs(10000)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build()
+        app.playbackOwner.attachAudio(pauseForVideo)
         positions = PlayerPositions(player, app)
         player.addListener(positions)
         player.addListener(
@@ -107,8 +109,14 @@ class AudioService : MediaSessionService() {
                 player.prepare()
             }
         }
+        // Route system media buttons, Bluetooth and MediaController play through the same owner.
+        val sessionPlayer = object : ForwardingSimpleBasePlayer(player) {
+            override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
+                if (playWhenReady && !app.playbackOwner.audioAllowed) Futures.immediateVoidFuture()
+                else super.handleSetPlayWhenReady(playWhenReady)
+        }
         session =
-            MediaSession.Builder(this, player)
+            MediaSession.Builder(this, sessionPlayer)
                 .setCallback(
                     object : MediaSession.Callback {
                         override fun onConnect(
@@ -220,6 +228,7 @@ class AudioService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        app.playbackOwner.detachAudio(pauseForVideo)
         sleepJob?.cancel()
         equalizer?.release()
         positions.checkpoint()

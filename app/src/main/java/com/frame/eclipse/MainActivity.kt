@@ -211,6 +211,11 @@ class MainActivity : ComponentActivity() {
                         audioHasNext = player.hasNextMediaItem()
                     }
 
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST &&
+                            app.playbackOwner.audioAllowed) miniHidden = false
+                    }
+
                     override fun onPlayerError(error: PlaybackException) {
                         notify(getString(R.string.audio_failed))
                     }
@@ -258,13 +263,13 @@ class MainActivity : ComponentActivity() {
             }
             if (item.video) {
                 c.pause()
-                c.clearMediaItems()
-                audioId = null
+                miniHidden = true
                 explicitVideo = true
                 videoId = item.id
                 route = "video"
                 return
             }
+            app.playbackOwner.chooseAudio()
             if (c.currentMediaItem?.mediaId != item.id) {
                 val audio =
                     list.filter { !it.video && app.media.file(it).isFile }.ifEmpty { listOf(item) }

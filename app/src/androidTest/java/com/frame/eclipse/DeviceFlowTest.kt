@@ -326,6 +326,67 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun systemAudioPlayDuringVideoKeepsOnePlayerAndPreservesQueue(): Unit = runBlocking {
+        val audio = importFixture("tone.mp3", "Очередь во время видео")
+        val video = importFixture("visual.mp4", "Видео поверх аудио")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val connection = withContext(Dispatchers.Main) {
+            androidx.media3.session.MediaController.Builder(app, androidx.media3.session.SessionToken(
+                app, android.content.ComponentName(app, com.frame.eclipse.playback.AudioService::class.java)
+            )).buildAsync()
+        }
+        try {
+            val controller = connection.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            press("Медиатека")
+            label(audio.title).click()
+            find(By.desc("Свернуть плеер"))
+            withTimeout(10000) {
+                while (!withContext(Dispatchers.Main) { controller.isPlaying && controller.currentPosition > 300 }) delay(50)
+            }
+            scrollToAction("Свернуть плеер")
+            label(video.title).click()
+            find(By.desc("Блокировать"))
+            lateinit var foreground: Player
+            scenario.onActivity {
+                foreground = requireNotNull((it.window.decorView as ViewGroup).descendants.filterIsInstance<PlayerView>().first().player)
+            }
+            withTimeout(10000) {
+                while (!withContext(Dispatchers.Main) { foreground.isPlaying && !controller.playWhenReady }) delay(50)
+            }
+            withContext(Dispatchers.Main) {
+                assertEquals(audio.id, controller.currentMediaItem?.mediaId)
+            }
+            val barrier = withContext(Dispatchers.Main) {
+                controller.play()
+                controller.sendCustomCommand(androidx.media3.session.SessionCommand(
+                    com.frame.eclipse.playback.AudioService.SLEEP, android.os.Bundle.EMPTY), android.os.Bundle.EMPTY)
+            }
+            assertEquals(androidx.media3.session.SessionResult.RESULT_SUCCESS,
+                barrier.get(5, java.util.concurrent.TimeUnit.SECONDS).resultCode)
+            withTimeout(3000) {
+                while (withContext(Dispatchers.Main) { controller.playWhenReady }) delay(50)
+            }
+            repeat(5) {
+                delay(100)
+                withContext(Dispatchers.Main) {
+                    assertTrue(foreground.isPlaying)
+                    assertFalse(controller.isPlaying)
+                    assertEquals(audio.id, controller.currentMediaItem?.mediaId)
+                }
+            }
+            device.pressBack()
+            label(video.title)
+            assertFalse(device.hasObject(By.desc("Открыть аудиоплеер")))
+            assertFalse(withContext(Dispatchers.Main) { controller.playWhenReady })
+        } finally {
+            withContext(Dispatchers.Main) { androidx.media3.session.MediaController.releaseFuture(connection) }
+            scenario.close()
+            app.media.delete(audio)
+            app.media.delete(video)
+        }
+    }
+
+    @Test
     fun videoPausesAndRequiresExplicitResume(): Unit = runBlocking {
         val dao = app.db.catalog()
         val video = importFixture("visual.mp4", "Цвет и движение")

@@ -103,9 +103,6 @@ fun VideoScreen(
     var gestureEpoch by remember { mutableIntStateOf(0) }
     val power = activity.getSystemService(android.os.PowerManager::class.java)
     val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
-    fun canPlayVideo(): Boolean =
-        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-            power.isInteractive && !keyguard.isKeyguardLocked
 
     var pauseAnchor by remember(player) { mutableStateOf<Long?>(null) }
     fun pauseVideo() {
@@ -126,6 +123,11 @@ fun VideoScreen(
             positions.checkpoint()
         }
     }
+
+    val ownerPause: () -> Unit = remember(player) { { pauseVideo() } }
+    fun canPlayVideo(): Boolean =
+        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            app.playbackOwner.ownsVideo(ownerPause) && power.isInteractive && !keyguard.isKeyguardLocked
 
     fun requestPlay() {
         if (canPlayVideo()) {
@@ -177,8 +179,8 @@ fun VideoScreen(
     }
     DisposableEffect(player, lifecycle) {
         val host = activity as? MainActivity
-        val pauseCallback: () -> Unit = { pauseVideo() }
-        host?.pauseVideoPlayback = pauseCallback
+        app.playbackOwner.openVideo(ownerPause)
+        host?.pauseVideoPlayback = ownerPause
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)
                 pauseVideo()
@@ -209,7 +211,8 @@ fun VideoScreen(
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         onDispose {
-            if (host != null && host.pauseVideoPlayback === pauseCallback) host.pauseVideoPlayback = null
+            app.playbackOwner.closeVideo(ownerPause)
+            if (host != null && host.pauseVideoPlayback === ownerPause) host.pauseVideoPlayback = null
             lifecycle.removeObserver(observer)
             activity.unregisterReceiver(lockReceiver)
             player.removeListener(playbackListener)
