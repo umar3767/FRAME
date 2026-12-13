@@ -243,6 +243,43 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun playlistDeduplicatesSelectionAndShowsPartialSizeBeforeConfirming(): Unit = runBlocking {
+        val playlist = "https://fixture.invalid/list"
+        val first = Source("https://fixture.invalid/one", "Первый ролик", 9000L,
+            listOf(Choice(720, "one", 2_000_000)), false)
+        val second = Source("https://fixture.invalid/two", "Второй ролик", 8000L,
+            listOf(Choice(720, "two", null)), false)
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val confirmations = java.util.concurrent.CopyOnWriteArrayList<Pair<List<String>, Int?>>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent { Eclipse(false) {
+                    FormatSheet(app, playlist, {}, resolve = { link ->
+                        requests.add(link)
+                        when (link) {
+                            playlist -> listOf(first, first, second)
+                            first.url -> listOf(first)
+                            second.url -> listOf(second)
+                            else -> error("Unexpected fixture link")
+                        }
+                    }) { items, tier -> confirmations.add(items.map { it.url } to tier) }
+                } }
+            }
+            label(first.title).click()
+            label(second.title).click()
+            label(app.getString(R.string.select_format)).click()
+            label("файлов без оценки: 1")
+            assertFalse(device.hasObject(By.text(app.getString(R.string.audio_mp3))))
+            assertTrue(confirmations.isEmpty())
+            find(By.desc(app.getString(R.string.confirm_download))).click()
+            instrumentation.waitForIdleSync()
+            assertEquals(listOf(playlist, first.url, second.url), requests.toList())
+            assertEquals(listOf(listOf(first.url, second.url) to 720), confirmations.toList())
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun qualityRowsDoNotOverlapAndFooterConfirmsTheSelectedTier(): Unit = runBlocking {
         val choices = listOf(1080, 720, 480, 360, 240, 144).map { Choice(it, "test-$it", null) }
         val source = Source("https://fixture.invalid/grid.mp4", "Варианты качества", 9000L, choices, true)

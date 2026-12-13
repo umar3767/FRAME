@@ -169,3 +169,9 @@ R13 обновлён по журналу 0c81010: на каждом API 26, 31, 
 ### N07 · версия сборки для проверки обновления
 
 База 3d6b33c. Проверенный опубликованный permanent baseline — v0.4.0, code 14. У рабочей сборки versionCode 15 и служебная versionName 0.4.0-dev.15; окончательное имя релиза открыто. Сформирован merged release manifest com.frame.eclipse без debuggable, проверена только debug-сборка APK. Gradle 27/27 JVM, lintDebug, оба debug APK и processReleaseMainManifest прошли. У проверенного .preview APK versionCode 15, SHA-256 f3c130d53ea04a97592afc021a1129325c09b7adbf22e0051a0aee733b50d719; tools/verify-apk.sh подтвердил preview-подпись, ABI и выравнивание 16 КБ. CI 4aba4da https://github.com/umar3767/FRAME/actions/runs/49116552143 не получил runner из-за billing/spending limit. Миграция реального permanent APK остаётся отдельной проверкой.
+
+### N04 · форматы, исходное изображение и неполная оценка размера
+
+База b635cafd0d3738086874dc5969b682e616222134. Окно показывает обложку отдельного источника в области 16:9 с сохранением пропорций вертикального изображения, доступные форматы, контрастный выбор качества и известную часть оценки с числом файлов без оценки. Добавлен сценарий playlistDeduplicatesSelectionAndShowsPartialSizeBeforeConfirming. В реестре 48 Android-сценариев. Локально :app:testDebugUnitTest (27/27), :app:lintDebug и обе сборки debug APK прошли за 4m08s. Исторический fixture 1ea3336 успешно собран отдельно. Программный эмулятор загрузился, но установка 4aba4da завершилась ошибкой package service Broken pipe, поэтому Android PASS локально не зарегистрирован.
+
+13 декабря владелец перевёл репозиторий в публичный режим; GitHub API подтвердил public. Последний прогон b635caf был заблокирован ещё до выполнения шагов. Следующий push запускает существующий read-only workflow на стандартном ubuntu-24.04 для текущего дерева. Публикация релиза и main требуют отдельного решения.

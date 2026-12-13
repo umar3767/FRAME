@@ -162,7 +162,8 @@ fun FormatSheet(
                 }
                 chosen.isNotEmpty() -> {
                     val first = chosen.first()
-                    val image by
+                    if (chosen.size == 1) key(first.url) {
+                        val image by
                         produceState<android.graphics.Bitmap?>(null, first.url) {
                             value =
                                 app.covers.source(first.url) {
@@ -182,36 +183,25 @@ fun FormatSheet(
                                         }
                                 }
                         }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(Modifier.size(92.dp, 80.dp).clip(RoundedCornerShape(18.dp))
-                            .background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
-                            image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Label(
-                                if (chosen.size == 1) first.title
-                                else app.getString(R.string.selected_files) + chosen.size,
-                                16,
-                            )
-                            first.duration
-                                ?.takeIf { chosen.size == 1 }
-                                ?.let { Label(time(it), 13, true) }
+                        image?.let { bitmap ->
+                            Image(bitmap.asImageBitmap(), null,
+                                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp))
+                                    .background(Frame.colors.mutedSurface),
+                                contentScale = if (bitmap.height > bitmap.width) ContentScale.Fit else ContentScale.Crop)
+                            Spacer(Modifier.height(12.dp))
                         }
                     }
+                    Label(if (chosen.size == 1) first.title else app.getString(R.string.selected_files) + chosen.size, 16)
+                    if (chosen.size == 1) first.duration?.let { Label(time(it), 13, true) }
                     Spacer(Modifier.height(24.dp))
                     Text(app.getString(R.string.sand_format), fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(8.dp))
-                    Segments(
-                        listOf(
-                            app.getString(R.string.video_mp4),
-                            app.getString(R.string.audio_mp3),
-                        ),
-                        if (audio) 1 else 0,
-                    ) {
-                        audio = it == 1
+                    val hasAudio = chosen.all { it.audio }
+                    if (heights.isNotEmpty() && hasAudio) {
+                        Segments(listOf(app.getString(R.string.video_mp4), app.getString(R.string.audio_mp3)),
+                            if (audio) 1 else 0) { audio = it == 1 }
+                    } else if (hasAudio || heights.isNotEmpty()) {
+                        Label(app.getString(if (hasAudio) R.string.audio_mp3 else R.string.video_mp4))
                     }
                     if (!audio) {
                         if (chosen.any { !it.audio }) Notice(app.getString(R.string.silent_video))
@@ -228,8 +218,10 @@ fun FormatSheet(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         row.forEach { h ->
                                             val active = quality == h
-                                            Column(Modifier.weight(1f).heightIn(min = 56.dp)
-                                                .frameSurface(shape = FrameShapes.control, raised = active)
+                                            val palette = Frame.colors
+                                            Column(Modifier.weight(1f).heightIn(min = 56.dp).clip(FrameShapes.control)
+                                                .background(if (active) palette.ink else palette.surface)
+                                                .border(1.dp, if (active) palette.ink else palette.outline, FrameShapes.control)
                                                 .selectable(active, role = Role.RadioButton) { quality = h }
                                                 .padding(vertical = 8.dp, horizontal = 2.dp),
                                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -237,10 +229,10 @@ fun FormatSheet(
                                                 val labels = chosen.map { item -> item.choices.single { it.height == h }.label }.distinct()
                                                 val label = labels.joinToString(" / ")
                                                 Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                                    color = Frame.colors.text)
+                                                    color = if (active) palette.onInk else palette.text)
                                                 val tag = when (h) { 2160 -> "4K"; 1080 -> "Full HD"; 720 -> "HD"; 480 -> "SD"; else -> "" }
                                                 if (tag.isNotEmpty() && labels.singleOrNull() == "${h}p") Text(tag, fontSize = 12.sp,
-                                                    color = Frame.colors.muted)
+                                                    color = if (active) palette.onInk else palette.muted)
                                             }
                                         }
                                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
@@ -248,17 +240,22 @@ fun FormatSheet(
                                 }
                             }
                         }
-                        val estimate = quality?.takeIf { it in heights }?.let { h ->
-                            Rules.totalBytes(chosen.map { s -> s.choices.first { it.height == h }.bytes })
+                        quality?.takeIf { it in heights }?.let { tier ->
+                            val sizes = chosen.map { it.choices.first { choice -> choice.height == tier }.bytes }
+                            val unknown = sizes.count { it == null }
+                            val known = Rules.totalBytes(sizes.filterNotNull())
+                            Notice(when {
+                                known == null || unknown == sizes.size -> app.getString(R.string.unknown_size)
+                                unknown > 0 -> app.getString(R.string.partial_size, bytes(known), unknown)
+                                else -> "≈ " + bytes(known)
+                            })
                         }
-                        Notice(if (estimate == null) app.getString(R.string.unknown_size) else "≈ " + bytes(estimate))
                     } else
                         Notice(
                             if (chosen.all { it.audio }) app.getString(R.string.mp3_size)
                             else app.getString(R.string.audio_unavailable)
                         )
                     Spacer(Modifier.height(16.dp))
-
                 }
             }
             Spacer(Modifier.height(12.dp))
