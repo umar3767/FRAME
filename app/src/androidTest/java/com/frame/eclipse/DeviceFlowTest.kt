@@ -243,6 +243,32 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun qualityRowsDoNotOverlapAndFooterConfirmsTheSelectedTier(): Unit = runBlocking {
+        val choices = listOf(1080, 720, 480, 360, 240, 144).map { Choice(it, "test-$it", null) }
+        val source = Source("https://fixture.invalid/grid.mp4", "Варианты качества", 9000L, choices, true)
+        val selected = java.util.concurrent.CopyOnWriteArrayList<Int?>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Eclipse(false) {
+                        FormatSheet(app, source.url, {}, resolve = { listOf(source) }) { _, height -> selected.add(height) }
+                    }
+                }
+            }
+            val upper = label("1080p")
+            val lower = label("144p")
+            assertTrue("Quality rows overlap", lower.visibleBounds.top >= upper.visibleBounds.bottom)
+            val footer = find(By.desc("Подтвердить загрузку"))
+            assertTrue("Quality overlaps fixed action", lower.visibleBounds.bottom <= footer.visibleBounds.top)
+            lower.click()
+            footer.click()
+            instrumentation.waitForIdleSync()
+            assertEquals(listOf(144), selected.toList())
+        } finally { scenario.close() }
+    }
+
+    @Test
     fun coldAndWarmShareRetainEditableInput() {
         fun send(value: String) =
             android.content

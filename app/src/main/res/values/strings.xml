@@ -272,4 +272,9 @@
   <string name="hide_mini">Скрыть мини-плеер</string>
   <string name="current_audio">Текущая композиция</string>
   <string name="playing_now">Воспроизводится</string>
+  <string name="download_mp3">Скачать MP3</string>
+  <string name="download_mp4">Скачать MP4</string>
+  <string name="sort_order">Сортировка</string>
+  <string name="sort_ascending">По возрастанию</string>
+  <string name="sort_descending">По убыванию</string>
 </resources>

@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -182,6 +184,8 @@ fun Library(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var sort by rememberSaveable { mutableIntStateOf(0) }
+    var descending by rememberSaveable { mutableStateOf(true) }
+    var sortMenu by remember { mutableStateOf(false) }
     var favorites by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
@@ -189,14 +193,15 @@ fun Library(
         selected = ArrayList(if (id in selected) selected - id else selected + id)
     }
     androidx.activity.compose.BackHandler(selected.isNotEmpty()) { selected = arrayListOf() }
-    val visible by produceState<List<Media>>(emptyList(), items, history, filter, query, sort, favorites) {
+    val visible by produceState<List<Media>>(emptyList(), items, history, filter, query, sort, descending, favorites) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val comparator = when {
-                history -> compareByDescending<Media> { it.played }
+            val order = when {
+                history -> compareBy<Media> { it.played }
                 sort == 1 -> compareBy<Media> { it.title.lowercase(java.util.Locale.ROOT) }
-                sort == 2 -> compareByDescending<Media> { it.bytes }
-                else -> compareByDescending<Media> { it.created }
-            }.thenBy { it.id }
+                sort == 2 -> compareBy<Media> { it.bytes }
+                else -> compareBy<Media> { it.created }
+            }
+            val comparator = (if (history || descending) order.reversed() else order).thenBy { it.id }
             items.filter { item ->
                 (!history || item.played > 0) && (!favorites || item.favorite) &&
                     item.title.contains(query.trim(), ignoreCase = true) && (filter == 0 || (filter == 1) == item.video)
@@ -229,7 +234,6 @@ fun Library(
         Heading(
             if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
             else if (history) context.getString(R.string.history)
-            else if (favorites) context.getString(R.string.favorites)
             else context.getString(R.string.library)
         ) {
             if (selected.isNotEmpty()) {
@@ -241,47 +245,39 @@ fun Library(
                     selected = arrayListOf()
                 }
             } else {
-                Box {
-                    Action(Icons.Outlined.MoreVert, context.getString(R.string.library_options)) {
-                        menu = true
-                    }
-                    if (menu) EclipseSheet(onDismiss = { menu = false }) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).verticalScroll(rememberScrollState())) {
-                        Text(context.getString(R.string.library_options), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = FrameSpace.lg))
-                        if (currentAudio != null) TextButton(onClick = { menu = false; currentAudio() },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                            Text(context.getString(R.string.current_audio))
-                        }
-                        listOf(
-                                context.getString(R.string.import_action),
-                                context.getString(R.string.favorites),
-                                context.getString(R.string.sort_date),
-                                context.getString(R.string.sort_name),
-                                context.getString(R.string.sort_size),
-                                context.getString(R.string.history),
-                            )
-                            .forEachIndexed { i, s ->
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                        .framePressable {
-                                            menu = false
-                                            when (i) {
-                                                0 -> import()
-                                                1 -> favorites = !favorites
-                                                5 -> openHistory()
-                                                else -> sort = i - 2
-                                            }
-                                        }.padding(horizontal = FrameSpace.md),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(s, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                    if ((i == 1 && favorites) || i == sort + 2)
-                                        Icon(Icons.Outlined.Check, null, tint = Frame.colors.ink)
-                                }
+                if (!history) Action(Icons.Outlined.Sort, context.getString(R.string.sort_order)) { sortMenu = true }
+                Action(Icons.Outlined.MoreVert, context.getString(R.string.library_options)) { menu = true }
+            }
+        }
+        if (menu) EclipseSheet(onDismiss = { menu = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).verticalScroll(rememberScrollState())) {
+                Heading(context.getString(R.string.library_options))
+                if (currentAudio != null) TextButton(onClick = { menu = false; currentAudio() }) {
+                    Text(context.getString(R.string.current_audio))
+                }
+                TextButton(onClick = { menu = false; import() }) { Text(context.getString(R.string.import_action)) }
+                if (!history) TextButton(onClick = { menu = false; openHistory() }) { Text(context.getString(R.string.history)) }
+            }
+        }
+        if (sortMenu) EclipseSheet(onDismiss = { sortMenu = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = contentGutter).verticalScroll(rememberScrollState())) {
+                Heading(context.getString(R.string.sort_order))
+                listOf(R.string.sort_date, R.string.sort_name, R.string.sort_size).forEachIndexed { index, label ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected = sort == index, role = Role.RadioButton) {
+                            if (sort != index) {
+                                sort = index
+                                descending = index != 1
                             }
-                        }
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = sort == index, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(context.getString(label))
                     }
                 }
+                Segments(listOf(context.getString(R.string.sort_ascending), context.getString(R.string.sort_descending)),
+                    if (descending) 1 else 0) { descending = it == 1 }
+                TextButton(onClick = { sortMenu = false }) { Text(context.getString(android.R.string.ok)) }
             }
         }
         run {
@@ -299,15 +295,15 @@ fun Library(
                 }))
             Spacer(Modifier.height(12.dp))
         }
-        Segments(
-            listOf(
-                context.getString(R.string.all),
-                context.getString(R.string.video),
-                context.getString(R.string.audio),
-            ),
-            filter,
-        ) {
-            filter = it
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                Segments(listOf(context.getString(R.string.all), context.getString(R.string.video),
+                    context.getString(R.string.audio)), filter) { filter = it }
+            }
+            Action(if (favorites) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                context.getString(R.string.favorites), modifier = Modifier.semantics { this.selected = favorites }) {
+                favorites = !favorites
+            }
         }
         Spacer(Modifier.height(12.dp))
         if (visible.isEmpty()) {
