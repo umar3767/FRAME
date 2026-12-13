@@ -27,8 +27,8 @@ device_adb shell getprop ro.build.fingerprint > evidence/fingerprint.txt
 device_adb shell dumpsys display > evidence/display.txt
 sha256sum apks/*.apk > evidence/installed-sha256.txt
 # Let HOME finish its first launch and configuration changes before measuring FRAME.
-device_adb shell wm density 320
-device_adb shell wm size 786x1704
+device_adb shell wm density 350
+device_adb shell wm size 860x1864
 device_adb shell cmd uimode night yes
 device_adb shell input keyevent KEYCODE_WAKEUP
 device_adb shell wm dismiss-keyguard
@@ -83,8 +83,15 @@ device_adb shell am start -W -n "$pkg/com.frame.eclipse.MainActivity" | tee evid
 wait "$recording_pid"
 device_adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg"
 device_adb exec-out screencap -p > evidence/launch.png
+# Exercise the renderer-sensitive viewport changes last, after collecting independent
+# player, transfer, benchmark and network evidence. Both groups remain mandatory.
+viewport=com.frame.eclipse.DeviceFlowTest#homeAndLibraryAtFourWidthsWithLargeText
+cat tools/baseline-device-tests.txt tools/core-device-tests.txt > evidence/required-tests.txt
+[[ $(grep -Fxc "$viewport" evidence/required-tests.txt) == 1 ]]
+grep -Fxv "$viewport" evidence/required-tests.txt > evidence/core-tests-required.txt
+printf '%s\n' "$viewport" > evidence/viewport-required.txt
 # Android's instrumentation command may exit zero even on assertion failure.
-timeout -k 10 25m adb shell am instrument -w -r -e notClass com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest "$runner" | tee evidence/device-tests.txt
+timeout -k 10 25m adb shell am instrument -w -r -e notClass "com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest,$viewport" "$runner" | tee evidence/device-tests.txt
 mkdir -p evidence/screens
 device_adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result
@@ -94,7 +101,7 @@ else
     result=1
 fi
 python3 tools/frame-timings.py evidence/screens > evidence/frame-timings.json || result=1
-python3 tools/check-device-results.py evidence/device-tests.txt tools/baseline-device-tests.txt tools/core-device-tests.txt || result=1
+python3 tools/check-device-results.py evidence/device-tests.txt evidence/core-tests-required.txt || result=1
 for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
     # Report each source independently, even if instrumentation transport fails.
     # The required authorized-source job still checks the original JUnit evidence.
@@ -108,4 +115,6 @@ for method in ownerSuppliedYouTube blenderPublishedFile w3cPublishedTrailer; do
         printf '%s: FAIL (instrumentation transport)\n' "$method"
     fi
 done
+timeout -k 10 6m adb shell am instrument -w -r -e class "$viewport" "$runner" | tee evidence/viewport-test.txt || result=1
+python3 tools/check-device-results.py evidence/viewport-test.txt evidence/viewport-required.txt || result=1
 exit "$result"

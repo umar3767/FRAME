@@ -61,7 +61,7 @@ class FrameApp : Application() {
         val playedAt = if (meaningful) System.currentTimeMillis() else null
         lastPositionWrite = storageScope.launch {
             previous?.join()
-            db.catalog().position(id, ms, playedAt)
+            db.catalog().savePlayback(id, ms, playedAt)
         }
     }
 

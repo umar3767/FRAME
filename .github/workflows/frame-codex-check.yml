@@ -135,7 +135,7 @@ jobs:
       - name: Report local validation evidence
         if: always()
         run: |
-          for report in evidence/device-tests.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
+          for report in evidence/device-tests.txt evidence/viewport-test.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
             if [[ -f "$report" ]]; then
               echo "::group::$report"
               tail -n 45 "$report"

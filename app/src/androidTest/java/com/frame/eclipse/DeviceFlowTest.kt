@@ -580,6 +580,8 @@ class DeviceFlowTest {
 
     @Test
     fun homeAndLibraryAtFourWidthsWithLargeText(): Unit = runBlocking {
+        val fixedWidthPx = 860
+        val changeRaster = device.displayWidth != fixedWidthPx
         val previousSize =
             device
                 .executeShellCommand("wm size")
@@ -597,17 +599,21 @@ class DeviceFlowTest {
         val previousScale = device.executeShellCommand("settings get system font_scale").trim()
         val video = importFixture("visual.mp4", "Цвет и движение")
         app.db.catalog().position(video.id, 2500, System.currentTimeMillis())
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        var scenario: ActivityScenario<MainActivity>? = null
         try {
-            device.executeShellCommand("wm density 320")
+            // Keep SurfaceFlinger buffers at one size throughout the live scenarios.
+            if (changeRaster) device.executeShellCommand("wm size 860x1864")
             device.executeShellCommand("settings put system font_scale 1.3")
+            scenario = ActivityScenario.launch(MainActivity::class.java)
             for (theme in listOf("light", "dark")) {
                 app.prefs.set(Preferences.theme, theme)
                 for (width in listOf(320, 360, 393, 430)) {
-                    device.executeShellCommand("wm size ${width * 2}x1600")
+                    val densityDpi = (fixedWidthPx * 160 + width / 2) / width
+                    device.executeShellCommand("wm density $densityDpi")
                     withTimeout(12000) {
                         while (
-                            device.displayWidth != width * 2 ||
+                            device.displayWidth != fixedWidthPx ||
+                                app.resources.configuration.screenWidthDp != width ||
                                 app.resources.configuration.fontScale != 1.3f
                         ) delay(100)
                     }
@@ -620,8 +626,8 @@ class DeviceFlowTest {
                 }
             }
         } finally {
-            scenario.close()
-            device.executeShellCommand("wm size $previousSize")
+            scenario?.close()
+            if (changeRaster) device.executeShellCommand("wm size $previousSize")
             device.executeShellCommand("wm density $previousDensity")
             if (previousScale == "null")
                 device.executeShellCommand("settings delete system font_scale")
