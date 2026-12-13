@@ -99,7 +99,7 @@
   <string name="no_active">Нет активных загрузок</string>
   <string name="no_audio">Нет активного аудио</string>
   <string name="no_audio_track">Нет доступной аудиодорожки</string>
-  <string name="no_finished">Завершённых загрузок пока нет</string>
+  <string name="no_finished">Нет завершённых загрузок</string>
   <string name="no_formats">Нет доступных форматов</string>
   <string name="no_resolutions">Нет доступных разрешений MP4</string>
   <string name="no_results">Ничего не найдено</string>
@@ -280,4 +280,15 @@
   <string name="watch_again">Посмотреть снова</string>
   <string name="listen_again">Послушать снова</string>
   <string name="partial_size">≈ %1$s · файлов без оценки: %2$d</string>
+  <string name="download_history">История загрузок</string>
+  <string name="no_download_history">История загрузок пуста</string>
+  <string name="remove_history_record">Убрать запись из истории</string>
+  <string name="keep_download">Оставить загрузку</string>
+  <string name="transfer_details">Сведения о загрузке</string>
+  <string name="keep_history_record">Оставить запись</string>
+  <string name="download_menu">Меню загрузок</string>
+  <string name="download_remaining">Осталось %1$s</string>
+  <string name="confirm_cancel_transfer">Да, отменить</string>
+  <string name="confirm_remove_record">Убрать запись</string>
+  <string name="frame_check_unavailable">Автоматическая проверка обновлений FRAME недоступна</string>
 </resources>

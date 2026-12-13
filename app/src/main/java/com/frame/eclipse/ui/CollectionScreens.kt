@@ -371,6 +371,8 @@ fun Library(
     }
 }
 
+private val Stage.terminal get() = this == Stage.COMPLETE || this == Stage.CANCELLED
+
 @Composable
 fun Downloads(
     openFinished: String?,
@@ -379,6 +381,7 @@ fun Downloads(
     media: List<Media>,
     recoverable: List<String>,
     recover: (JobRow) -> Unit,
+    removeHistory: (JobRow) -> Unit,
     open: (String) -> Unit,
     cancel: (JobRow) -> Unit,
     pause: (JobRow) -> Unit,
@@ -386,189 +389,203 @@ fun Downloads(
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var attempt by rememberSaveable { mutableIntStateOf(0) }
+    var removeIntent by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    fun select(job: JobRow) {
+        removeIntent = null
+        attempt = job.attempt
+        selectedId = job.id
+    }
+    val selected = jobs.firstOrNull { it.id == selectedId && it.attempt == attempt && !it.historyHidden }
+    LaunchedEffect(selected == null) {
+        if (selected == null) { selectedId = null; removeIntent = null }
+    }
     LaunchedEffect(openFinished) {
-        if (openFinished != null) { tab = 1; consumeRequest() }
+        if (openFinished != null) {
+            history = false
+            selectedId = null
+            tab = 1
+            consumeRequest()
+        }
     }
     val byId = remember(media) { media.associateBy { it.id } }
-    val visible = jobs.filter { (it.stage == Stage.COMPLETE) == (tab == 1) }
-    Column(Modifier.fillMaxSize().padding(horizontal = contentGutter)) {
-        Heading(context.getString(R.string.downloads))
-        Segments(
-            listOf(context.getString(R.string.active), context.getString(R.string.finished)),
-            tab,
-        ) {
-            tab = it
-        }
-        if (visible.isEmpty())
-            Column(
-                Modifier.fillMaxWidth().padding(top = FrameSpace.xxl).frameSurface()
-                    .heightIn(min = 216.dp).padding(FrameSpace.xl),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(Icons.Outlined.FileDownload, null, tint = Frame.colors.muted, modifier = Modifier.size(32.dp))
-                Spacer(Modifier.height(FrameSpace.lg))
-                Text(if (tab == 0) context.getString(R.string.no_active)
-                    else context.getString(R.string.no_finished),
-                    style = MaterialTheme.typography.headlineMedium,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    val visible = if (tab == 0) jobs.filter { !it.stage.terminal }
+        else jobs.asReversed().filter { it.stage == Stage.COMPLETE && !it.historyHidden }
+    Column(Modifier.fillMaxSize().platinumWave(hero = false).padding(horizontal = contentGutter)) {
+        Heading(context.getString(R.string.downloads)) {
+            Box {
+                Action(Icons.Outlined.MoreVert, context.getString(R.string.download_menu)) { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(context.getString(R.string.download_history)) },
+                        onClick = { menu = false; history = true })
+                }
             }
-        LazyColumn {
+        }
+        Segments(listOf(context.getString(R.string.active), context.getString(R.string.finished)), tab) { tab = it }
+        if (visible.isEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(top = FrameSpace.xxl).frameSurface()
+                .heightIn(min = 216.dp).padding(FrameSpace.xl), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Outlined.FileDownload, null, Modifier.size(32.dp), tint = Frame.colors.muted)
+                Spacer(Modifier.height(FrameSpace.lg))
+                Label(context.getString(if (tab == 0) R.string.no_active else R.string.no_finished))
+            }
+        }
+        LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(visible, key = { it.id }) { job ->
-                Column(Modifier.fillMaxWidth().padding(vertical = FrameSpace.sm).frameSurface().padding(FrameSpace.md)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val local = byId[job.id] ?: byId[job.source.removePrefix("media:")]
-                        val coverSize = Modifier.size(76.dp)
-                        if (local != null) Art(local, coverSize)
-                        else {
-                            val app = context.applicationContext as com.frame.eclipse.FrameApp
-                            val cover by
-                                produceState<android.graphics.Bitmap?>(null, job.source) {
-                                    value = app.covers.source(job.source)
-                                }
-                            Box(
-                                coverSize.clip(radius).background(colors.surfaceVariant),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val bitmap = cover
-                                if (bitmap != null)
-                                    Image(
-                                        bitmap.asImageBitmap(),
-                                        null,
-                                        Modifier.fillMaxSize(),
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                    )
-                                else
-                                    Icon(
-                                        if (job.kind == "MP3") Icons.Outlined.MusicNote
-                                        else Icons.Outlined.Movie,
-                                        null,
-                                        tint = colors.onSurfaceVariant,
-                                    )
-                            }
-                        }
-                        Spacer(Modifier.width(16.dp))
+                val item = byId[job.id]
+                if (job.stage == Stage.COMPLETE) {
+                    if (item != null) MediaRow(item, { open(job.id) }) {
+                        Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details)) { select(job) }
+                    } else Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).clickable { open(job.id) },
+                        verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Label(job.title)
-                            Label(job.problem ?: stageText(context, job.stage), 13, true)
-                            val markerColor = when (job.stage) {
-                                Stage.DOWNLOADING, Stage.PAUSED -> Frame.colors.clay
-                                Stage.COMPLETE -> Frame.colors.success
-                                Stage.FAILED, Stage.INTERRUPTED -> Frame.colors.error
-                                else -> Frame.colors.muted
-                            }
-                            val markerAlpha = if (job.stage == Stage.DOWNLOADING) rememberPulseAlpha() else 1f
-                            Spacer(Modifier.height(FrameSpace.xs))
-                            Box(Modifier.size(8.dp).background(markerColor.copy(alpha = markerAlpha), FrameShapes.pill))
+                            Label(context.getString(R.string.file_deleted), 13, true)
                         }
-                        if (job.stage == Stage.DOWNLOADING && job.resumable)
-                            Action(Icons.Outlined.Pause, context.getString(R.string.pause_action)) {
-                                pause(job)
-                            }
-                        when (job.stage) {
-                            Stage.COMPLETE ->
-                                Action(
-                                    Icons.Outlined.PlayArrow,
-                                    context.getString(R.string.open_file),
-                                ) {
-                                    open(job.id)
-                                }
-                            Stage.FAILED,
-
-                            Stage.INTERRUPTED,
-                            Stage.NEEDS_SOURCE,
-                            Stage.WAITING_STORAGE,
-                            Stage.WAITING_NETWORK,
-                            Stage.WAITING_WIFI -> {
-                                Action(
-                                    Icons.Outlined.Refresh,
-                                    context.getString(R.string.restart),
-                                ) {
-                                    retry(job)
-                                }
-                                if (!job.commitDecided) {
-                                    Action(Icons.Outlined.Close, context.getString(R.string.cancel_download)) { cancel(job) }
-                                }
-                            }
-                            Stage.PAUSED -> {
-                                Action(
-                                    Icons.Outlined.PlayArrow,
-                                    context.getString(R.string.resume_download),
-                                ) {
-                                    retry(job)
-                                }
-                                Action(
-                                    Icons.Outlined.Close,
-                                    context.getString(R.string.cancel_download),
-                                ) {
-                                    cancel(job)
-                                }
-                            }
-                            Stage.CANCELLED -> Unit
-                            Stage.PUBLISHING -> if (!job.commitDecided) {
-                                Action(Icons.Outlined.Close, context.getString(R.string.cancel_download)) {
-                                    cancel(job)
-                                }
-                            } else Unit
-                            else ->
-                                Action(
-                                    Icons.Outlined.Close,
-                                    context.getString(R.string.cancel_download),
-                                ) {
-                                    cancel(job)
-                                }
-                        }
+                        Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details)) { select(job) }
                     }
-                    if (job.id in recoverable) {
-                        TextButton(onClick = { recover(job) }) { Text(context.getString(R.string.recover_local)) }
-                    }
-                    if (job.stage == Stage.DOWNLOADING) {
-                        val total = job.total
-                        if (total != null && total > 0)
-                            key(job.attempt) {
-                                val fraction = (job.bytes.toFloat() / total).coerceIn(0f, .99f)
-                                val shown by
-                                    androidx.compose.animation.core.animateFloatAsState(
-                                        fraction,
-                                        androidx.compose.animation.core.tween(
-                                            Motion.pressUp,
-                                            easing = easing,
-                                        ),
-                                        label = "bytes",
-                                    )
-                                LinearProgressIndicator(
-                                    progress = { shown },
-                                    modifier = Modifier.fillMaxWidth().height(4.dp),
-                                    color = Frame.colors.clay,
-                                    trackColor = Frame.colors.line,
-                                )
-                                Label(
-                                    java.text.NumberFormat.getPercentInstance()
-                                        .format(fraction.toDouble()),
-                                    12,
-                                    true,
-                                )
-                            }
-                        else LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Frame.colors.clay, trackColor = Frame.colors.line)
-                        val speed = job.speed ?: 0
-                        Label(
-                            bytes(job.bytes) +
-                                (if (total != null) " / " + bytes(total) else "") +
-                                (if (speed > 0)
-                                    " · " + bytes(speed) + context.getString(R.string.per_second)
-                                else "") +
-                                (if (total != null && speed > 0)
-                                    " · " +
-                                        time((total - job.bytes).coerceAtLeast(0) / speed * 1000)
-                                else ""),
-                            12,
-                            true,
-                        )
+                } else TransferCard(job, item ?: byId[job.source.removePrefix("media:")], pause, retry,
+                    details = { select(job) }, recover = if (job.id in recoverable) ({ recover(job) }) else null)
+            }
+        }
+    }
+    if (history && selected == null) EclipseSheet(onDismiss = { history = false }) {
+        Column(Modifier.padding(horizontal = contentGutter)) {
+            Heading(context.getString(R.string.download_history))
+            val entries = jobs.asReversed().filter { it.stage.terminal && !it.historyHidden }
+            if (entries.isEmpty()) Notice(context.getString(R.string.no_download_history))
+            LazyColumn {
+                items(entries, key = { it.id }) { job ->
+                    Column(Modifier.fillMaxWidth().clickable { select(job) }.padding(vertical = 12.dp)) {
+                        Label(job.title)
+                        Label(stageText(context, job.stage), 13, true)
                     }
                 }
             }
         }
     }
+    if (selected != null && removeIntent == null) EclipseSheet(onDismiss = { selectedId = null }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = contentGutter, vertical = 12.dp)) {
+            Heading(context.getString(R.string.transfer_details))
+            Label(selected.title)
+            Label(transferFormat(selected), 14, true)
+            Label(stageText(context, selected.stage))
+            val reasons = remember(context, LocalConfiguration.current) { knownTransferReasons(context) }
+            selected.problem?.takeIf { it in reasons }?.let { Label(it, 14, true) }
+            if (selected.bytes > 0 || selected.total != null) TransferAmounts(selected)
+            if (selected.stage.terminal || !selected.commitDecided) {
+                TextButton(onClick = { removeIntent = selected.stage.terminal }) {
+                    Text(context.getString(if (selected.stage.terminal) R.string.remove_history_record else R.string.cancel_download))
+                }
+            }
+        }
+    }
+    if (selected != null && removeIntent != null) {
+        // A cancel intent cannot become a history removal if publication wins the race.
+        val removing = removeIntent == true
+        if ((removing && selected.stage.terminal) || (!removing && !selected.stage.terminal && !selected.commitDecided)) {
+            TransferConfirmation(selected.title, removing, dismiss = { removeIntent = null }, confirm = {
+                selectedId = null
+                removeIntent = null
+                if (removing) removeHistory(selected) else cancel(selected)
+            })
+        } else LaunchedEffect(selected.stage, selected.commitDecided) { selectedId = null; removeIntent = null }
+    }
+}
+
+@Composable
+internal fun TransferConfirmation(title: String, removing: Boolean, dismiss: () -> Unit, confirm: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(context.getString(if (removing) R.string.remove_history_record else R.string.cancel_download)) },
+        text = { Text(title) },
+        confirmButton = { TextButton(onClick = confirm) {
+            Text(context.getString(if (removing) R.string.confirm_remove_record else R.string.confirm_cancel_transfer))
+        } },
+        dismissButton = { TextButton(onClick = dismiss) {
+            Text(context.getString(if (removing) R.string.keep_history_record else R.string.keep_download))
+        } })
+}
+
+private fun transferFormat(job: JobRow) =
+    if (job.quality != null && job.kind == "MP4") "MP4 · ${job.quality}p" else job.kind
+
+private fun knownTransferReasons(context: android.content.Context) = listOf(
+    R.string.address_unavailable, R.string.disconnected, R.string.extractor_route_unavailable,
+    R.string.extractor_wifi_policy, R.string.file_deleted, R.string.folder_revoked, R.string.format_changed,
+    R.string.formats_failed, R.string.incomplete_file, R.string.io_failed, R.string.js_failed,
+    R.string.media_failed, R.string.metadata_limit, R.string.missing_redirect, R.string.no_audio_track,
+    R.string.no_formats, R.string.playlist_limit, R.string.range_unsupported, R.string.redirects_exceeded,
+    R.string.response_large, R.string.retry_later, R.string.source_missing, R.string.source_rate_limited,
+    R.string.source_restricted, R.string.timeout, R.string.track_integrity_failed, R.string.verify_failed,
+    R.string.waiting_connection, R.string.waiting_network, R.string.waiting_storage, R.string.waiting_wifi,
+).map { context.getString(it) }
+
+@Composable
+private fun TransferCard(job: JobRow, local: Media?, pause: (JobRow) -> Unit, retry: (JobRow) -> Unit,
+    details: () -> Unit, recover: (() -> Unit)?) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().frameSurface(RoundedCornerShape(22.dp)).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val size = if (job.kind == "MP3") Modifier.size(60.dp) else Modifier.size(76.dp, 56.dp)
+            if (local != null) Art(local, size)
+            else {
+                val app = context.applicationContext as com.frame.eclipse.FrameApp
+                val cover by produceState<android.graphics.Bitmap?>(null, job.source) { value = app.covers.source(job.source) }
+                Box(size.clip(radius).background(colors.surfaceVariant), contentAlignment = Alignment.Center) {
+                    val bitmap = cover
+                    if (bitmap != null) Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    else Icon(if (job.kind == "MP3") Icons.Outlined.MusicNote else Icons.Outlined.Movie,
+                        null, tint = colors.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Label(job.title)
+                Label(transferFormat(job), 13, true)
+            }
+            Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details), onClick = details)
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Label(stageText(context, job.stage), 13, true, Modifier.weight(1f))
+            when (job.stage) {
+                Stage.DOWNLOADING -> if (job.resumable) Action(Icons.Outlined.Pause,
+                    context.getString(R.string.pause_action)) { pause(job) } else Unit
+                Stage.PAUSED -> Action(Icons.Outlined.PlayArrow, context.getString(R.string.resume_download)) { retry(job) }
+                Stage.FAILED, Stage.INTERRUPTED, Stage.NEEDS_SOURCE, Stage.WAITING_STORAGE,
+                Stage.WAITING_NETWORK, Stage.WAITING_WIFI -> Action(Icons.Outlined.Refresh,
+                    context.getString(R.string.restart)) { retry(job) }
+                else -> Unit
+            }
+        }
+        if (job.stage == Stage.DOWNLOADING || job.stage == Stage.PAUSED) {
+            job.total?.takeIf { it > 0 }?.let { total ->
+                val fraction = (job.bytes.toDouble() / total).coerceIn(0.0, .99)
+                LinearProgressIndicator(progress = { fraction.toFloat() }, modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = Frame.colors.clay, trackColor = Frame.colors.line)
+                Label(java.text.NumberFormat.getPercentInstance().format(fraction), 12, true)
+            }
+            TransferAmounts(job)
+        }
+        if (recover != null) TextButton(onClick = recover) { Text(context.getString(R.string.recover_local)) }
+    }
+}
+
+@Composable
+private fun TransferAmounts(job: JobRow) {
+    val context = LocalContext.current
+    val total = job.total?.takeIf { it > 0 }
+    val speed = job.speed?.takeIf { job.stage == Stage.DOWNLOADING && it > 0 }
+    val amount = bytes(job.bytes) + (if (total != null) " / " + bytes(total) else "")
+    val rate = if (speed != null) " · " + bytes(speed) + context.getString(R.string.per_second) else ""
+    val eta = if (total != null && speed != null && total > job.bytes)
+        " · " + context.getString(R.string.download_remaining, time((total - job.bytes) / speed * 1000)) else ""
+    Label(amount + rate + eta, 12, true)
 }
 
 fun stageText(context: android.content.Context, stage: Stage) =

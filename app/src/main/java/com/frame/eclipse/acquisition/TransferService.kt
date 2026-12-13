@@ -95,14 +95,26 @@ internal class TransferControl(private val app: FrameApp) {
     }
 }
 
+internal fun transferTarget(intent: Intent): Pair<String, Int>? {
+    val uri = intent.data ?: return null
+    if (uri.scheme != "frame" || uri.authority != "transfer" || uri.pathSegments.size != 2) return null
+    val id = uri.pathSegments[0].takeIf { it.isNotBlank() && it.length <= 128 } ?: return null
+    val attempt = uri.pathSegments[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+    return id to attempt
+}
+
 class TransferCommandReceiver : BroadcastReceiver() {
+    companion object { const val PAUSE = "com.frame.eclipse.PAUSE_TRANSFER" }
+
     override fun onReceive(context: Context, intent: Intent) {
-        val id = intent.getStringExtra("cancel") ?: return
-        val attempt = intent.getIntExtra("attempt", -1)
+        if (intent.action != PAUSE) return
+        val (id, attempt) = transferTarget(intent) ?: return
         val result = goAsync()
         CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
-                (context.applicationContext as FrameApp).transfers.command(id, attempt, true)
+                val app = context.applicationContext as FrameApp
+                app.startup.await()
+                app.transfers.command(id, attempt, false)
             } finally {
                 result.finish()
             }

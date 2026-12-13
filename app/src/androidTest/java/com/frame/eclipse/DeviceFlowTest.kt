@@ -19,6 +19,7 @@ import com.frame.eclipse.ui.FormatSheet
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -240,6 +241,95 @@ class DeviceFlowTest {
             scenario.close()
             app.media.delete(media)
         }
+    }
+
+    @Test
+    fun notificationCancelOpensConfirmationAndIgnoresStaleAttempts(): Unit = runBlocking {
+        app.startup.await()
+        val dao = app.db.catalog()
+        val id = UUID.randomUUID().toString()
+        val job = JobRow(id, "media:missing", "Отмена из уведомления", "MP3", null, null,
+            System.currentTimeMillis(), stage = Stage.FAILED, attempt = 2)
+        val queue = com.frame.eclipse.acquisition.TransferQueue(app, TransferKind.ALL, {}, {})
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            dao.enqueue(listOf(job))
+            fun action(row: JobRow) = queue.notification(row.title, row).actions.single {
+                it.title.toString() == app.getString(R.string.cancel_transfer)
+            }.actionIntent
+            val stale = action(job.copy(attempt = 1))
+            val current = action(job)
+            assertNotEquals(stale, current)
+            current.send()
+            label(app.getString(R.string.keep_download)).click()
+            assertTrue(device.wait(Until.gone(By.text(app.getString(R.string.keep_download))), 8000))
+            assertEquals(Stage.FAILED, dao.job(id)?.stage)
+            stale.send()
+            // Wait for delivery to the running Activity, then verify no confirmation or command for attempt 2.
+            withTimeout(10000) {
+                while (true) {
+                    var delivered = false
+                    scenario.onActivity { delivered = it.intent.data?.lastPathSegment == "1" }
+                    if (delivered) break
+                    delay(50)
+                }
+            }
+            instrumentation.waitForIdleSync()
+            assertFalse(device.hasObject(By.text(app.getString(R.string.confirm_cancel_transfer))))
+            assertEquals(Stage.FAILED, dao.job(id)?.stage)
+            current.send()
+            label(app.getString(R.string.confirm_cancel_transfer)).click()
+            withTimeout(10000) { dao.jobs().first { rows -> rows.any { it.id == id && it.stage == Stage.CANCELLED } } }
+        } finally {
+            queue.close()
+            scenario.close()
+            app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
+        }
+    }
+
+    @Test
+    fun transferCancellationRequiresCurrentAttemptAndCancelledRowsOnlyAppearInHistory() {
+        val job = JobRow("job", "media:source", "Проверка отмены", "MP3", null, null, 1)
+        val current = androidx.compose.runtime.mutableStateOf(job)
+        val cancelled = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val removed = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent { Eclipse(false) {
+                    com.frame.eclipse.ui.Downloads(null, {}, listOf(current.value), emptyList(), emptyList(), {},
+                        { removed.add(it.id); current.value = it.copy(historyHidden = true) }, {},
+                        { cancelled.add(it.attempt); current.value = it.copy(stage = Stage.CANCELLED) }, {}, {})
+                } }
+            }
+            fun requestCancel() {
+                press(app.getString(R.string.transfer_details))
+                label(app.getString(R.string.cancel_download)).click()
+                label(app.getString(R.string.keep_download))
+            }
+            requestCancel()
+            label(app.getString(R.string.keep_download)).click()
+            assertTrue(cancelled.isEmpty())
+            label(app.getString(R.string.cancel_download)).click()
+            scenario.onActivity { current.value = job.copy(attempt = 1) }
+            assertTrue(device.wait(Until.gone(By.text(app.getString(R.string.keep_download))), 8000))
+            assertTrue(cancelled.isEmpty())
+            requestCancel()
+            label(app.getString(R.string.confirm_cancel_transfer)).click()
+            label(app.getString(R.string.no_active))
+            assertEquals(listOf(1), cancelled.toList())
+            label(app.getString(R.string.finished)).click()
+            label(app.getString(R.string.no_finished))
+            press(app.getString(R.string.download_menu))
+            label(app.getString(R.string.download_history)).click()
+            label(app.getString(R.string.cancelled))
+            label(job.title).click()
+            label(app.getString(R.string.remove_history_record)).click()
+            label(app.getString(R.string.keep_history_record))
+            find(By.text(app.getString(R.string.confirm_remove_record))).click()
+            label(app.getString(R.string.no_download_history))
+            assertEquals(listOf(job.id), removed.toList())
+        } finally { scenario.close() }
     }
 
     @Test

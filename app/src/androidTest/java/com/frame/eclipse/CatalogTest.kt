@@ -15,6 +15,27 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CatalogTest {
     @Test
+    fun removingTransferHistoryPreservesMediaAndConfirmation() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        try {
+            val dao = db.catalog()
+            val job = JobRow("job", "https://example.org/a", "Тест", "MP4", 720, null, 1,
+                stage = Stage.COMPLETE, confirmationId = "confirmed")
+            dao.enqueue(listOf(job, job.copy(id = "other", stage = Stage.QUEUED, confirmationId = null)))
+            val item = Media(job.id, job.title, "video.mp4", "video/mp4", 2000, 4096, 720, 1)
+            dao.add(item)
+            assertEquals(0, dao.hideDownloadHistory("other", 0))
+            assertEquals(0, dao.hideDownloadHistory(job.id, 1))
+            assertEquals(1, dao.hideDownloadHistory(job.id, 0))
+            assertEquals(0, dao.hideDownloadHistory(job.id, 0))
+            assertTrue(requireNotNull(dao.job(job.id)).historyHidden)
+            assertEquals(item, dao.find(job.id))
+            assertFalse(dao.enqueueConfirmed(listOf(job)))
+        } finally { db.close() }
+    }
+
+    @Test
     fun expiredCompletionLeaseKeepsGroupAndDoesNotRepeatSound() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()

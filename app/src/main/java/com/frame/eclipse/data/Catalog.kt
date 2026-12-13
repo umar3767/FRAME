@@ -77,6 +77,7 @@ data class JobRow(
     val expectedDurationMs: Long? = null,
     @ColumnInfo(defaultValue = "0") val silentVideo: Boolean = false,
     @Embedded(prefix = "selected_") val selection: TrackSelection? = null,
+    @ColumnInfo(defaultValue = "0") val historyHidden: Boolean = false,
 )
 
 @Entity(tableName = "transfer_tracks", primaryKeys = ["jobId", "ordinal"],
@@ -232,6 +233,9 @@ interface Catalog {
 
     @Query("SELECT * FROM jobs ORDER BY created, rowid") fun jobs(): Flow<List<JobRow>>
 
+    @Query("UPDATE jobs SET historyHidden=1 WHERE id=:id AND attempt=:attempt AND historyHidden=0 AND stage IN ('COMPLETE','CANCELLED')")
+    suspend fun hideDownloadHistory(id: String, attempt: Int): Int
+
     @Insert suspend fun enqueue(jobs: List<JobRow>)
 
     @Query("SELECT * FROM jobs WHERE confirmationId=:id ORDER BY ordinal")
@@ -381,10 +385,10 @@ interface Catalog {
 
 @Database(
     entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class, TrackCheckpoint::class, CompletionEvent::class],
-    version = 10,
+    version = 11,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
+        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10), AutoMigration(from = 10, to = 11)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

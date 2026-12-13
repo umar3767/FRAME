@@ -251,6 +251,7 @@ fun PreferencesScreen(
                     Text("FRAME", fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     Label(BuildConfig.VERSION_NAME, 13, true)
                     Spacer(Modifier.height(12.dp))
+                    Label(context.getString(R.string.frame_check_unavailable), 13, true)
                     HorizontalDivider(color = colors.onSurface.copy(alpha = .12f))
                     Spacer(Modifier.height(12.dp))
                     Text(context.getString(R.string.sand_engine), fontSize = 15.sp, fontWeight = FontWeight.Medium)

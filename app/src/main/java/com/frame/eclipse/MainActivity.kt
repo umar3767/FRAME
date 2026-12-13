@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
+    companion object { internal const val CONFIRM_CANCEL = "com.frame.eclipse.CONFIRM_CANCEL" }
+    private var cancelRequest by mutableStateOf<Pair<String, Int>?>(null)
     private var finishedRequest by mutableStateOf<String?>(null)
     private var shared by mutableStateOf<Pair<String, String>?>(null)
 
@@ -67,7 +69,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) accept(intent)
+        else savedInstanceState.getString("cancelJob")?.let { cancelRequest = it to savedInstanceState.getInt("cancelAttempt") }
         setContent { Frame() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        cancelRequest?.let { (id, attempt) ->
+            outState.putString("cancelJob", id)
+            outState.putInt("cancelAttempt", attempt)
+        }
     }
 
     override fun onResume() {
@@ -87,6 +98,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun accept(intent: Intent?) {
+        if (intent?.action == CONFIRM_CANCEL) {
+            cancelRequest = com.frame.eclipse.acquisition.transferTarget(intent)
+            return
+        }
         if (intent?.action == CompletionDispatcher.OPEN_COMPLETED) {
             finishedRequest = UUID.randomUUID().toString()
             return
@@ -113,7 +128,8 @@ class MainActivity : ComponentActivity() {
         val catalog = remember { dao.media() }
         val queue = remember { dao.jobs() }
         val items by catalog.collectAsStateWithLifecycle(emptyList())
-        val jobs by queue.collectAsStateWithLifecycle(emptyList())
+        val observedJobs by queue.collectAsStateWithLifecycle(initialValue = null)
+        val jobs = observedJobs.orEmpty()
         val recovery by remember { dao.relocatable() }.collectAsStateWithLifecycle(emptyList())
         var relocate by remember { mutableStateOf<JobRow?>(null) }
         val prefs by
@@ -499,6 +515,7 @@ class MainActivity : ComponentActivity() {
                                                             items,
                                                             recovery,
                                                             { relocate = it },
+                                                            { job -> work { dao.hideDownloadHistory(job.id, job.attempt) } },
                                                             { id ->
                                                                 items
                                                                     .find { it.id == id }
@@ -562,6 +579,16 @@ class MainActivity : ComponentActivity() {
                         snack,
                         Modifier.align(Alignment.TopCenter).padding(horizontal = contentGutter, vertical = 8.dp),
                     )
+                }
+                cancelRequest?.let { target ->
+                    val job = jobs.firstOrNull { it.id == target.first && it.attempt == target.second &&
+                        !it.commitDecided && it.stage != Stage.COMPLETE && it.stage != Stage.CANCELLED }
+                    if (job != null) TransferConfirmation(job.title, removing = false,
+                        dismiss = { cancelRequest = null }, confirm = {
+                            cancelRequest = null
+                            TransferService.start(this@MainActivity, cancel = job)
+                        })
+                    else if (observedJobs != null) LaunchedEffect(target) { cancelRequest = null }
                 }
                 review?.let { link ->
                     key(link) {

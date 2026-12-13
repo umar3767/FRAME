@@ -75,20 +75,26 @@ internal class TransferQueue(
                 .setContentIntent(open)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-        if (job != null)
-            n.addAction(
-                0,
-                getString(R.string.cancel_transfer),
-                PendingIntent.getBroadcast(
-                    this,
-                    0,
-                    Intent(this, TransferCommandReceiver::class.java)
-                        .setData(android.net.Uri.Builder().scheme("frame").authority("cancel")
-                            .appendPath(job.id).appendPath(job.attempt.toString()).build())
-                        .putExtra("cancel", job.id).putExtra("attempt", job.attempt),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
+        if (job != null && !job.commitDecided && job.stage !in listOf(Stage.COMPLETE, Stage.CANCELLED)) {
+            val target = Uri.Builder().scheme("frame").authority("transfer")
+                .appendPath(job.id).appendPath(job.attempt.toString()).build()
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            n.addAction(0, getString(R.string.cancel_transfer), PendingIntent.getActivity(this, 0,
+                Intent(this, MainActivity::class.java).setAction(MainActivity.CONFIRM_CANCEL).setData(target)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), flags))
+            if (job.stage == Stage.DOWNLOADING) {
+                val total = job.total
+                if (total != null && total > 0)
+                    n.setProgress(100, (100.0 * job.bytes / total).toInt().coerceIn(0, 99), false)
+                else n.setProgress(0, 0, true)
+                job.speed?.takeIf { it > 0 }?.let {
+                    n.setSubText(android.text.format.Formatter.formatShortFileSize(this, it) + getString(R.string.per_second))
+                }
+                if (job.resumable) n.addAction(0, getString(R.string.pause_action),
+                    PendingIntent.getBroadcast(this, 0, Intent(this, TransferCommandReceiver::class.java)
+                        .setAction(TransferCommandReceiver.PAUSE).setData(target), flags))
+            }
+        }
         return n.build()
     }
 
@@ -243,6 +249,7 @@ internal class TransferQueue(
                     val transfer = TrackTransfer(dao, row)
                     val start = SystemClock.elapsedRealtime()
                     var reported = 0L
+                    var lastNotification = 0L
                     var previousBytes = 0L
                     var downloaded = 0L
                     tracks.mapIndexed { index, track ->
@@ -259,6 +266,12 @@ internal class TransferQueue(
                                     val speed = ((downloaded + received).toDouble() * 1000 / maxOf(1, now - start)).toLong()
                                     dao.progress(id, attempt, Math.addExact(previousBytes, position),
                                         total.takeIf { tracks.size == 1 }, speed)
+                                    if (now - lastNotification >= 1000) {
+                                        dao.job(id)?.takeIf { it.attempt == attempt && it.stage == Stage.DOWNLOADING }?.let {
+                                            withContext(Dispatchers.Main.immediate) { show(notification(it.title, it)) }
+                                        }
+                                        lastNotification = now
+                                    }
                                     reported = now
                                 }
                             }
@@ -271,6 +284,9 @@ internal class TransferQueue(
             val mp3 = row.kind == "MP3"
             val output = File(directory, if (mp3) "result.mp3" else "result.mp4")
             transition(Stage.PROCESSING)
+            withContext(Dispatchers.Main.immediate) {
+                show(notification(getString(R.string.processing), row.copy(stage = Stage.PROCESSING)))
+            }
             val codedHeight = row.selection?.codedHeight ?: row.quality
             val prepared = if (local) app.media.readMedia(row.source.removePrefix("media:")) {
                 app.engine.convert(inputs, output, mp3, row.silentVideo)
