@@ -78,6 +78,16 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
 
     fun file(item: Media) = child(root, item.fileName)
 
+    fun available(item: Media): Boolean = try {
+        file(item).isFile
+    } catch (_: IllegalArgumentException) {
+        false
+    } catch (_: IllegalStateException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+
     fun playbackItem(item: Media): androidx.media3.common.MediaItem =
         androidx.media3.common.MediaItem.Builder()
             .setMediaId(item.id)

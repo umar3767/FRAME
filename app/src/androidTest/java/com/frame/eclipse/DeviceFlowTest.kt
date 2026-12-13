@@ -244,6 +244,37 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun completedDownloadsOpenTheMediaAndRecheckMissingFilesOnResume(): Unit = runBlocking {
+        val item = importFixture("visual.mp4", "Проверка завершённой загрузки")
+        val dao = app.db.catalog()
+        val job = JobRow(item.id, "media:source", item.title, "MP4", 180, null, 1, stage = Stage.COMPLETE)
+        val played = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent { Eclipse(false) {
+                    com.frame.eclipse.ui.Downloads(null, {}, listOf(job), listOf(item), emptyList(), {}, {},
+                        { played.add(it) }, {}, {}, {})
+                } }
+            }
+            label(app.getString(R.string.finished)).click()
+            label("MP4 ·")
+            label(item.title).click()
+            instrumentation.waitForIdleSync()
+            assertEquals(listOf(item.id), played.toList())
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            assertTrue(app.media.file(item).delete())
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            label(app.getString(R.string.file_deleted))
+            assertEquals(item, dao.find(item.id))
+            assertEquals(listOf(item.id), played.toList())
+        } finally {
+            scenario.close()
+            app.media.delete(item)
+        }
+    }
+
+    @Test
     fun notificationCancelOpensConfirmationAndIgnoresStaleAttempts(): Unit = runBlocking {
         app.startup.await()
         val dao = app.db.catalog()

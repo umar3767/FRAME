@@ -281,6 +281,31 @@ class CatalogTest {
     }
 
     @Test
+    fun downloadedCoverReopensUsingOnlyThePersistedSourceDescriptor() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val isolated = File(ctx.cacheDir, "cover-test-" + UUID.randomUUID()).apply { mkdirs() }
+        val wrapped = object : android.content.ContextWrapper(ctx) {
+            override fun getCacheDir(): File = isolated
+        }
+        try {
+            val bitmap = android.graphics.Bitmap.createBitmap(8, 12, android.graphics.Bitmap.Config.ARGB_8888)
+            val encoded = java.io.ByteArrayOutputStream().use {
+                bitmap.eraseColor(android.graphics.Color.RED)
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                it.toByteArray()
+            }
+            val url = "https://media.example.org/file.mp4?signature=cover-fixture"
+            assertNotNull(CoverStore(wrapped).source(url) { encoded })
+            val descriptor = SourceLinks.descriptor(url)
+            assertTrue(descriptor.startsWith("link:"))
+            val saved = requireNotNull(CoverStore(wrapped).source(descriptor))
+            assertEquals(8, saved.width)
+            assertEquals(12, saved.height)
+            assertTrue(android.graphics.Color.red(saved.getPixel(4, 6)) > 245)
+        } finally { isolated.deleteRecursively() }
+    }
+
+    @Test
     fun clearingCoversLeavesForeignFilesAndLinkedDirectoriesIntact() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val isolated = File(ctx.cacheDir, "cover-test-" + UUID.randomUUID()).apply { mkdirs() }

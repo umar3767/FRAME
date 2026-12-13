@@ -272,7 +272,7 @@ class MainActivity : ComponentActivity() {
                 notify(getString(R.string.audio_connecting))
                 return
             }
-            if (!app.media.file(item).isFile) {
+            if (!app.media.available(item)) {
                 notify(getString(R.string.reimport))
                 return
             }
@@ -287,7 +287,7 @@ class MainActivity : ComponentActivity() {
             app.playbackOwner.chooseAudio()
             if (c.currentMediaItem?.mediaId != item.id) {
                 val audio =
-                    list.filter { !it.video && app.media.file(it).isFile }.ifEmpty { listOf(item) }
+                    list.filter { !it.video && app.media.available(it) }.ifEmpty { listOf(item) }
                 val playlist = audio.map(app.media::playbackItem)
                 c.setMediaItems(
                     playlist,

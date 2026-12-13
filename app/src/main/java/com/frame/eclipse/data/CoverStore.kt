@@ -90,7 +90,7 @@ class CoverStore(context: Context) {
     suspend fun get(item: Media, file: File): Bitmap? = image(item.id) { read(item, file) }
 
     suspend fun source(url: String, bytes: () -> ByteArray? = { null }): Bitmap? {
-        val key = "source-" + java.util.UUID.nameUUIDFromBytes(url.toByteArray(Charsets.UTF_8))
+        val key = "source-" + java.util.UUID.nameUUIDFromBytes(SourceLinks.descriptor(url).toByteArray(Charsets.UTF_8))
         return image(key) { bytes()?.let(::decode) }
     }
 

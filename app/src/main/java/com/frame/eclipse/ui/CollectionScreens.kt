@@ -14,6 +14,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
@@ -52,10 +57,9 @@ fun Home(
     }
     val available by produceState<Pair<Media?, List<Media>>>(null to emptyList(), items) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            fun availableFile(item: Media) = runCatching { app.media.file(item).isFile }.getOrDefault(false)
             val last = items.asSequence().filter { it.played > 0 }
-                .sortedWith(compareByDescending<Media> { it.played }.thenBy { it.id }).firstOrNull(::availableFile)
-            last to items.asSequence().filter(::availableFile).take(3).toList()
+                .sortedWith(compareByDescending<Media> { it.played }.thenBy { it.id }).firstOrNull(app.media::available)
+            last to items.asSequence().filter(app.media::available).take(3).toList()
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -438,16 +442,7 @@ fun Downloads(
             items(visible, key = { it.id }) { job ->
                 val item = byId[job.id]
                 if (job.stage == Stage.COMPLETE) {
-                    if (item != null) MediaRow(item, { open(job.id) }) {
-                        Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details)) { select(job) }
-                    } else Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).clickable { open(job.id) },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Label(job.title)
-                            Label(context.getString(R.string.file_deleted), 13, true)
-                        }
-                        Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details)) { select(job) }
-                    }
+                    CompletedTransfer(job, item, { open(job.id) }, { select(job) })
                 } else TransferCard(job, item ?: byId[job.source.removePrefix("media:")], pause, retry,
                     details = { select(job) }, recover = if (job.id in recoverable) ({ recover(job) }) else null)
             }
@@ -524,6 +519,30 @@ private fun knownTransferReasons(context: android.content.Context) = listOf(
     R.string.source_restricted, R.string.timeout, R.string.track_integrity_failed, R.string.verify_failed,
     R.string.waiting_connection, R.string.waiting_network, R.string.waiting_storage, R.string.waiting_wifi,
 ).map { context.getString(it) }
+
+@Composable
+private fun CompletedTransfer(job: JobRow, item: Media?, open: () -> Unit, details: () -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as com.frame.eclipse.FrameApp
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val available by produceState<Boolean?>(null, item?.fileName, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            value = item != null && withContext(Dispatchers.IO) { app.media.available(item) }
+        }
+    }
+    if (item != null && available == true) {
+        MediaRow(item, open) {
+            Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details), onClick = details)
+        }
+    } else Row(Modifier.fillMaxWidth().heightIn(min = 66.dp).clickable(onClick = open),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Label(item?.title ?: job.title)
+            if (item == null || available == false) Label(context.getString(R.string.file_deleted), 13, true)
+        }
+        Action(Icons.Outlined.MoreVert, context.getString(R.string.transfer_details), onClick = details)
+    }
+}
 
 @Composable
 private fun TransferCard(job: JobRow, local: Media?, pause: (JobRow) -> Unit, retry: (JobRow) -> Unit,
