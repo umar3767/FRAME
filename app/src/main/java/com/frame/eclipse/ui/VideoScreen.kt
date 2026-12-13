@@ -54,7 +54,7 @@ fun VideoScreen(
     val controlDuration = if (reducedMotion) 0 else Motion.controls
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var restored by
-        rememberSaveable(item.id) { mutableLongStateOf(Rules.resume(item.position, item.duration)) }
+        rememberSaveable(item.id) { mutableLongStateOf(Rules.resume(item.position, item.duration, item.playbackComplete)) }
     var firstPlay by rememberSaveable(item.id) { mutableStateOf(startPlaying) }
     var sidecar by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
     val player =
@@ -132,6 +132,7 @@ fun VideoScreen(
     fun requestPlay() {
         if (canPlayVideo()) {
             pauseAnchor = null
+            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
             player.play()
             wantsPlayback = player.playWhenReady
         } else pauseVideo()
@@ -190,6 +191,9 @@ fun VideoScreen(
                 wantsPlayback = playWhenReady
                 if (playWhenReady && !canPlayVideo()) pauseVideo()
                 else if (!playWhenReady) visible = true
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) player.pause()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying

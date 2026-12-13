@@ -76,6 +76,10 @@ class AudioService : MediaSessionService() {
                     mediaItem?.mediaId?.let(visited::add)
                 }
 
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) player.pause()
+                }
+
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     equalizer?.release()
                     equalizer = null
@@ -119,7 +123,7 @@ class AudioService : MediaSessionService() {
                 player.setMediaItems(
                     media.map { app.media.playbackItem(it) },
                     index,
-                    Rules.resume(current.position, current.duration),
+                    Rules.resume(current.position, current.duration, current.playbackComplete),
                 )
                 player.repeatMode =
                     (saved[Preferences.repeatMode] ?: Player.REPEAT_MODE_OFF).coerceIn(0, 2)
@@ -150,9 +154,12 @@ class AudioService : MediaSessionService() {
                 return applied
             }
 
-            override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
-                if (playWhenReady && !app.playbackOwner.audioAllowed) Futures.immediateVoidFuture()
-                else super.handleSetPlayWhenReady(playWhenReady)
+            override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+                if (playWhenReady && !app.playbackOwner.audioAllowed) return Futures.immediateVoidFuture()
+                if (playWhenReady && player.playbackState == Player.STATE_ENDED && player.currentMediaItem != null)
+                    player.seekToDefaultPosition(player.currentMediaItemIndex)
+                return super.handleSetPlayWhenReady(playWhenReady)
+            }
         }
         session =
             MediaSession.Builder(this, sessionPlayer)

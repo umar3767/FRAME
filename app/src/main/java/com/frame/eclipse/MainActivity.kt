@@ -276,9 +276,11 @@ class MainActivity : ComponentActivity() {
                 c.setMediaItems(
                     playlist,
                     audio.indexOfFirst { it.id == item.id }.coerceAtLeast(0),
-                    Rules.resume(item.position, item.duration),
+                    Rules.resume(item.position, item.duration, item.playbackComplete),
                 )
                 c.prepare()
+            } else if (item.playbackComplete && !c.isPlaying) {
+                c.seekTo(0L)
             }
             miniHidden = false
             c.play()
@@ -414,7 +416,7 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.weight(1f)) {
                                 when (displayRoute) {
                                     "settings" -> PreferencesScreen(app, items, { close() }, ::notify)
-                                    "history" ->
+                                    "history" -> holder.SaveableStateProvider("history") {
                                         Library(
                                             items,
                                             true,
@@ -425,6 +427,7 @@ class MainActivity : ComponentActivity() {
                                             { deleted = ArrayList(it.map { m -> m.id }) },
                                             currentAudio = reopenAudio,
                                         )
+                                    }
                                     "video" ->
                                         if (video != null)
                                             VideoScreen(

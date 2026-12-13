@@ -204,6 +204,7 @@ class CatalogTest {
                 val track = requireNotNull(db.catalog().find("track"))
                 assertTrue(track.favorite)
                 assertEquals(5000L, track.position)
+                assertFalse(track.playbackComplete)
                 assertEquals("Название", track.title)
                 val job = requireNotNull(db.catalog().job("job"))
                 assertEquals(Stage.QUEUED, job.stage)

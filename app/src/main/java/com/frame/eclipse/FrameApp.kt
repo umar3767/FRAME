@@ -56,12 +56,12 @@ class FrameApp : Application() {
     private var lastPositionWrite: Job? = null
 
     @androidx.annotation.MainThread
-    internal fun savePosition(id: String, ms: Long, meaningful: Boolean) {
+    internal fun savePosition(id: String, ms: Long, meaningful: Boolean, complete: Boolean?) {
         val previous = lastPositionWrite
         val playedAt = if (meaningful) System.currentTimeMillis() else null
         lastPositionWrite = storageScope.launch {
             previous?.join()
-            db.catalog().savePlayback(id, ms, playedAt)
+            db.catalog().savePlayback(id, ms, playedAt, complete)
         }
     }
 

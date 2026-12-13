@@ -277,4 +277,6 @@
   <string name="sort_order">Сортировка</string>
   <string name="sort_ascending">По возрастанию</string>
   <string name="sort_descending">По убыванию</string>
+  <string name="watch_again">Посмотреть снова</string>
+  <string name="listen_again">Послушать снова</string>
 </resources>

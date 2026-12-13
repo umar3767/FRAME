@@ -119,7 +119,12 @@ fun Home(
                         Icon(Icons.Outlined.PlayArrow, context.getString(R.string.play), tint = Color.White)
                     }
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp)) {
-                        Text(context.getString(if (last.video) R.string.continue_watching else R.string.continue_listening),
+                        Text(context.getString(when {
+                            last.playbackComplete && last.video -> R.string.watch_again
+                            last.playbackComplete -> R.string.listen_again
+                            last.video -> R.string.continue_watching
+                            else -> R.string.continue_listening
+                        }),
                             color = Color.White, style = MaterialTheme.typography.titleLarge)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(last.title, Modifier.weight(1f), color = Color.White, maxLines = 1,

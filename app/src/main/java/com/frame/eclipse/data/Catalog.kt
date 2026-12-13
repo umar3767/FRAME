@@ -18,6 +18,7 @@ data class Media(
     val favorite: Boolean = false,
     val sourceId: String? = null,
     val exportedUri: String? = null,
+    @ColumnInfo(defaultValue = "0") val playbackComplete: Boolean = false,
 ) {
     val video
         get() = mime.startsWith("video/")
@@ -219,8 +220,8 @@ interface Catalog {
     @Query("UPDATE media SET position=:ms, played=:at WHERE id=:id")
     suspend fun position(id: String, ms: Long, at: Long)
 
-    @Query("UPDATE media SET position=:ms, played=COALESCE(:at, played) WHERE id=:id")
-    suspend fun savePlayback(id: String, ms: Long, at: Long?)
+    @Query("UPDATE media SET position=:ms, played=COALESCE(:at, played), playbackComplete=COALESCE(:complete, playbackComplete) WHERE id=:id")
+    suspend fun savePlayback(id: String, ms: Long, at: Long?, complete: Boolean?)
 
     @Query("UPDATE media SET favorite=NOT favorite WHERE id=:id") suspend fun favorite(id: String)
 
@@ -380,10 +381,10 @@ interface Catalog {
 
 @Database(
     entities = [Media::class, JobRow::class, Publication::class, PendingRemoval::class, TrackCheckpoint::class, CompletionEvent::class],
-    version = 9,
+    version = 10,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5, spec = ProtectSourceLinks::class), AutoMigration(from = 5, to = 6), AutoMigration(from = 6, to = 7),
-        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9)],
+        AutoMigration(from = 7, to = 8), AutoMigration(from = 8, to = 9), AutoMigration(from = 9, to = 10)],
     exportSchema = true,
 )
 abstract class FrameDb : RoomDatabase() {

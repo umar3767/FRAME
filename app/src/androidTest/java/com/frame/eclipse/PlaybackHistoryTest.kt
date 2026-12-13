@@ -53,6 +53,19 @@ class PlaybackHistoryTest {
             withContext(Dispatchers.Main) { controller.seekTo(10000L) }
             withTimeout(10000) { while (dao.find(id)?.position != 10000L) delay(50) }
             assertEquals(playedAt, requireNotNull(dao.find(id)).played)
+            val nearEnd = track.duration - 1200L
+            withContext(Dispatchers.Main) { controller.seekTo(nearEnd) }
+            withTimeout(10000) { while (dao.find(id)?.position != nearEnd) delay(50) }
+            assertFalse("Seeking near the end cannot mark the track complete", requireNotNull(dao.find(id)).playbackComplete)
+            withContext(Dispatchers.Main) { controller.play() }
+            withTimeout(10000) { while (!requireNotNull(dao.find(id)).playbackComplete) delay(50) }
+            withTimeout(5000) {
+                while (!withContext(Dispatchers.Main) { controller.playbackState == Player.STATE_ENDED }) delay(50)
+            }
+            withContext(Dispatchers.Main) { controller.play() }
+            withTimeout(5000) {
+                while (!withContext(Dispatchers.Main) { controller.isPlaying && controller.currentPosition in 1L..4000L }) delay(50)
+            }
         } finally {
             withContext(Dispatchers.Main) {
                 if (connection.isDone && !connection.isCancelled) runCatching {

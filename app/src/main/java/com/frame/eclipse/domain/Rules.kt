@@ -92,10 +92,12 @@ object Rules {
         return out.toString().trim().ifEmpty { "FRAME" }
     }
 
-    fun resume(position: Long, duration: Long): Long {
-        if (duration <= 0) return 0
-        return if (duration - position <= minOf(duration / 50, 10_000L)) 0
-        else position.coerceIn(0, duration)
+    fun nearEnd(position: Long, duration: Long): Boolean =
+        duration > 0 && position >= duration - minOf(duration / 50, 10_000L)
+
+    fun resume(position: Long, duration: Long, completed: Boolean = nearEnd(position, duration)): Long {
+        if (completed) return 0
+        return if (duration > 0) position.coerceIn(0, duration) else position.coerceAtLeast(0)
     }
 
     fun retryAfter(value: String?, now: Long): Long? {

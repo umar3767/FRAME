@@ -2,6 +2,7 @@ package com.frame.eclipse.playback
 
 import androidx.media3.common.Player
 import com.frame.eclipse.FrameApp
+import com.frame.eclipse.domain.Rules
 
 /** Listens on the player's application looper. Seeks save position without creating history. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -14,10 +15,17 @@ internal class PlayerPositions(private val player: Player, private val app: Fram
         progress.reset(player.currentPosition, player.isPlaying)
     }
 
-    private fun save(position: Long, active: Boolean) {
+    private fun save(position: Long, active: Boolean, seek: Boolean = false) {
         val mediaId = id ?: return
         val ms = if (duration > 0) position.coerceIn(0, duration) else position.coerceAtLeast(0)
-        app.savePosition(mediaId, ms, progress.sample(ms, active, duration))
+        val meaningful = progress.sample(ms, active, duration)
+        val complete = when {
+            duration <= 0 -> null
+            progress.moved -> Rules.nearEnd(ms, duration)
+            seek && !Rules.nearEnd(ms, duration) -> false
+            else -> null
+        }
+        app.savePosition(mediaId, ms, meaningful, complete)
     }
 
     fun checkpoint() {
@@ -38,7 +46,7 @@ internal class PlayerPositions(private val player: Player, private val app: Fram
         else progress.jump(newPosition.positionMs, player.isPlaying)
         id = next
         duration = player.duration
-        save(newPosition.positionMs, player.isPlaying)
+        save(newPosition.positionMs, player.isPlaying, seek = reason == Player.DISCONTINUITY_REASON_SEEK)
     }
 
     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {

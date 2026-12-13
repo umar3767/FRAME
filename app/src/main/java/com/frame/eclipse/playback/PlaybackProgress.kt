@@ -5,6 +5,8 @@ internal class PlaybackProgress {
     private var last = 0L
     private var playing = false
     private var advanced = 0L
+    var moved = false
+        private set
 
     fun reset(position: Long, active: Boolean) {
         advanced = 0
@@ -18,6 +20,7 @@ internal class PlaybackProgress {
 
     fun sample(position: Long, active: Boolean, duration: Long): Boolean {
         val delta = if (playing) (position - last).coerceAtLeast(0) else 0L
+        moved = delta > 0
         advanced = (advanced + delta).coerceAtMost(3000)
         jump(position, active)
         val threshold = if (duration > 0) minOf(duration, 3000) else 3000

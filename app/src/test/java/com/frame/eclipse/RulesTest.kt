@@ -134,6 +134,9 @@ class RulesTest {
     fun positionsAndStorage() {
         assertEquals(0, Rules.resume(999_000, 1_000_000))
         assertEquals(980_000, Rules.resume(980_000, 1_000_000))
+        assertEquals(999_000, Rules.resume(999_000, 1_000_000, completed = false))
+        assertEquals(0, Rules.resume(999_000, 1_000_000, completed = true))
+        assertEquals(2_500, Rules.resume(2_500, 0, completed = false))
         assertFalse(Rules.roomFor(Long.MAX_VALUE, Long.MAX_VALUE, 3))
         assertTrue(Rules.roomFor(100_000_000, 10_000_000, 3))
     }
