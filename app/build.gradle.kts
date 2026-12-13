@@ -15,8 +15,8 @@ android {
         manifestPlaceholders["frameAppLabel"] = "FRAME"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.4.0"
+        versionCode = 15
+        versionName = "0.4.0-dev.15"
         // Only the first permanent signing fixture uses the preceding version.
         if (providers.gradleProperty("frameFoundationPrevious").orNull == "true") {
             versionCode = 13
