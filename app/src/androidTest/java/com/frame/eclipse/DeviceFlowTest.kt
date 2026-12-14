@@ -354,6 +354,50 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun homeRechecksUnavailableAndRestoredContinuationWithoutDeletingHistory(): Unit = runBlocking {
+        val dao = app.db.catalog()
+        val older = importFixture("visual.mp4", "Доступная запись истории")
+        val latest = importFixture("visual.mp4", "Временно недоступная запись")
+        dao.position(older.id, 1000, 100)
+        dao.position(latest.id, 1500, 200)
+        val olderSaved = requireNotNull(dao.find(older.id))
+        val latestSaved = requireNotNull(dao.find(latest.id))
+        val latestFile = app.media.file(latest)
+        val displaced = File(latestFile.parentFile, latestFile.name + ".qa-" + UUID.randomUUID())
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent { Eclipse(false) {
+                    com.frame.eclipse.ui.Home(listOf(latestSaved, olderSaved), "", {}, {},
+                        {}, {}, {}, {})
+                } }
+            }
+            label(app.getString(R.string.continue_watching))
+            label(latest.title)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            assertTrue(latestFile.renameTo(displaced))
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            assertTrue(device.wait(Until.gone(By.text(latest.title)), 12000))
+            label(app.getString(R.string.continue_watching))
+            label(older.title)
+            assertEquals(latestSaved, dao.find(latest.id))
+            assertEquals(olderSaved, dao.find(older.id))
+            capture("home-missing-continuation")
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            assertTrue(displaced.renameTo(latestFile))
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            label(latest.title)
+            assertEquals(latestSaved, dao.find(latest.id))
+        } finally {
+            if (displaced.exists()) check(displaced.renameTo(latestFile))
+            try { scenario.close() } finally {
+                app.media.delete(latest)
+                app.media.delete(older)
+            }
+        }
+    }
+
+    @Test
     fun completedDownloadsOpenTheMediaAndRecheckMissingFilesOnResume(): Unit = runBlocking {
         val item = importFixture("visual.mp4", "Проверка завершённой загрузки")
         val dao = app.db.catalog()

@@ -18,6 +18,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,11 +57,25 @@ fun Home(
             invalid = runCatching { com.frame.eclipse.domain.Rules.sourceUrl(url) }.isFailure
         }
     }
-    val available by produceState<Pair<Media?, List<Media>>>(null to emptyList(), items) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val last = items.asSequence().filter { it.played > 0 }
-                .sortedWith(compareByDescending<Media> { it.played }.thenBy { it.id }).firstOrNull(app.media::available)
-            last to items.asSequence().filter(app.media::available).take(3).toList()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val available by produceState<Pair<Media?, List<Media>>>(null to emptyList(), items, lifecycle) {
+        // The database can be unchanged when the file becomes unavailable or
+        // reappears while FRAME is in the background. Recheck on every resume.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            value = withContext(Dispatchers.IO) {
+                val task = currentCoroutineContext()
+                val checked = HashMap<String, Boolean>()
+                fun availableNow(item: Media): Boolean {
+                    task.ensureActive()
+                    return checked.getOrPut(item.id) { app.media.available(item) }
+                }
+                val last = items.asSequence().filter { it.played > 0 }
+                    .sortedWith(compareByDescending<Media> { it.played }.thenBy { it.id })
+                    .firstOrNull(::availableNow)
+                // Catalog.media() already supplies created DESC, id order.
+                // Reuse the availability result when the continuation is also recent.
+                last to items.asSequence().filter(::availableNow).take(3).toList()
+            }
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
