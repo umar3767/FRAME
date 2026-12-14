@@ -550,12 +550,7 @@ class MainActivity : ComponentActivity() {
                             }
                             if (displayRoute !in listOf("audio", "video")) {
                                 if (audio != null && !miniHidden && displayRoute in listOf("", "history", "settings")) {
-                                    val miniPosition by produceState(0L, audio.id, controller, audioWantsPlayback) {
-                                        do {
-                                            value = controller?.currentPosition ?: 0
-                                            if (audioWantsPlayback) delay(250)
-                                        } while (audioWantsPlayback)
-                                    }
+                                    val miniPosition = rememberMiniPosition(controller, audio.id)
                                     MiniAudio(audio, audioWantsPlayback, miniPosition, audioHasNext,
                                         expand = ::openCurrentAudio, hide = { miniHidden = true },
                                         toggle = { controller?.let { if (it.playWhenReady) it.pause() else it.play() } },

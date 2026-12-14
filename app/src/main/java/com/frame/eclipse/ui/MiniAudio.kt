@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -17,10 +19,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.Player
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun MiniAudio(item: Media, playing: Boolean, position: Long, hasNext: Boolean,
+internal fun MiniAudio(item: Media, playing: Boolean, position: State<Long>, hasNext: Boolean,
     expand: () -> Unit, hide: () -> Unit, toggle: () -> Unit, next: () -> Unit, stop: () -> Unit) {
     var options by remember(item.id) { mutableStateOf(false) }
     val openLabel = stringResource(R.string.open_audio_player)
@@ -60,15 +70,70 @@ internal fun MiniAudio(item: Media, playing: Boolean, position: Long, hasNext: B
                 modifier = Modifier.playerPart(item.id, PlayerPart.Transport).clip(FrameShapes.pill).background(platinumSatin()), tint = Color(0xFF17181B), onClick = toggle)
             Action(Icons.Outlined.SkipNext, stringResource(R.string.next), enabled = hasNext, onClick = next)
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).clip(FrameShapes.pill).background(c.track)) {
-            Spacer(Modifier.fillMaxWidth((position.toFloat() / item.duration.coerceAtLeast(1)).coerceIn(0f, 1f))
-                .fillMaxHeight().background(c.ink))
-        }
+        MiniProgress(position, item.duration, c.track, c.ink)
     }
     if (options) EclipseSheet(onDismiss = { options = false }) {
         MiniOption(hideLabel) { options = false; hide() }
         MiniOption(stopLabel) { options = false; stop() }
     }
+}
+
+/** Observe actual playback events even when paused; sample advancing audio only while visible. */
+@Composable
+internal fun rememberMiniPosition(player: Player?, mediaId: String): State<Long> {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    return produceState(0L, player, mediaId, lifecycle) {
+        value = 0L
+        if (player == null) return@produceState
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val scope = this
+            var ticker: Job? = null
+            fun sample() {
+                value = if (player.currentMediaItem?.mediaId == mediaId)
+                    player.currentPosition.coerceAtLeast(0L) else 0L
+            }
+            fun sync() {
+                sample()
+                if (player.isPlaying && player.currentMediaItem?.mediaId == mediaId) {
+                    if (ticker?.isActive != true) ticker = scope.launch {
+                        while (isActive) { delay(250); sample() }
+                    }
+                } else {
+                    ticker?.cancel()
+                    ticker = null
+                }
+            }
+            val listener = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) { sync() }
+            }
+            player.addListener(listener)
+            try {
+                sync()
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                ticker?.cancel()
+                player.removeListener(listener)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniProgress(position: State<Long>, duration: Long, track: Color, ink: Color) {
+    val label = stringResource(R.string.playback_position)
+    fun fraction(): Float = if (duration > 0)
+        (position.value.toDouble() / duration).coerceIn(0.0, 1.0).toFloat() else 0f
+    // Read changing position in the draw phase, not in the screen composition
+    // or width/layout calculation. Preserve the approved two-dp progress line.
+    Box(Modifier.fillMaxWidth().height(2.dp).clip(FrameShapes.pill)
+        .drawBehind {
+            drawRect(track)
+            drawRect(ink, size = Size(size.width * fraction(), size.height))
+        }.semantics {
+            contentDescription = label
+            progressBarRangeInfo = if (duration > 0) ProgressBarRangeInfo(fraction(), 0f..1f)
+                else ProgressBarRangeInfo.Indeterminate
+        })
 }
 
 @Composable

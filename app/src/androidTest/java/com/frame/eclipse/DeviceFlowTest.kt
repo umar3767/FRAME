@@ -456,7 +456,9 @@ class DeviceFlowTest {
                             assertEquals("Notification must reuse the FRAME task", originalTask, it.taskId)
                             delivered = it.intent.data?.lastPathSegment == attempt.toString()
                         }
-                        if (delivered) break
+                        // onNewIntent can be delivered before onResume; wait for
+                        // both conditions within the same bounded deadline.
+                        if (delivered && scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED) break
                         delay(50)
                     }
                 }
@@ -783,6 +785,55 @@ class DeviceFlowTest {
         } finally {
             scenario.close()
             app.media.delete(fixture)
+        }
+    }
+
+    @Test
+    fun miniPositionTracksPausedSeekAndResumesWithoutPlaying(): Unit = runBlocking {
+        val audio = importFixture("tone.mp3", "Позиция мини-плеера")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val player = withContext(Dispatchers.Main) {
+            androidx.media3.exoplayer.ExoPlayer.Builder(app).build().apply {
+                setMediaItem(app.media.playbackItem(audio))
+                prepare()
+            }
+        }
+        val observed = java.util.concurrent.atomic.AtomicReference<androidx.compose.runtime.State<Long>>()
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent { Eclipse(true) {
+                    val position = com.frame.eclipse.ui.rememberMiniPosition(player, audio.id)
+                    androidx.compose.runtime.SideEffect { observed.set(position) }
+                    com.frame.eclipse.ui.MiniAudio(audio, false, position, false,
+                        {}, {}, {}, {}, {})
+                } }
+            }
+            withTimeout(10000) {
+                while (observed.get() == null ||
+                    withContext(Dispatchers.Main) { player.playbackState != Player.STATE_READY }) delay(50)
+            }
+            suspend fun expectPosition(target: Long) {
+                withTimeout(10000) {
+                    while (withContext(Dispatchers.Main) {
+                        kotlin.math.abs(observed.get().value - target) > 100
+                    }) delay(50)
+                }
+                assertFalse(withContext(Dispatchers.Main) { player.playWhenReady })
+            }
+            withContext(Dispatchers.Main) { player.seekTo(1500) }
+            expectPosition(1500)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            withContext(Dispatchers.Main) { player.seekTo(3500) }
+            delay(500)
+            assertTrue(kotlin.math.abs(withContext(Dispatchers.Main) { observed.get().value } - 1500L) <= 100L)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            expectPosition(3500)
+            capture("mini-paused-seek")
+        } finally {
+            try { scenario.close() } finally {
+                withContext(Dispatchers.Main) { player.release() }
+                app.media.delete(audio)
+            }
         }
     }
 
