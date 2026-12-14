@@ -1,6 +1,7 @@
 package com.frame.eclipse.ui
 
 import android.content.*
+import android.content.pm.ActivityInfo
 import android.media.MediaMetadataRetriever
 import android.view.*
 import android.view.accessibility.AccessibilityManager
@@ -21,6 +22,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
@@ -41,6 +44,7 @@ import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import com.frame.eclipse.domain.Rules
 import com.frame.eclipse.playback.PlayerPositions
+import com.frame.eclipse.playback.VideoGestures
 import kotlin.math.abs
 import kotlinx.coroutines.*
 
@@ -110,8 +114,14 @@ fun VideoScreen(
     val power = activity.getSystemService(android.os.PowerManager::class.java)
     val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
 
+    val gestures = remember(player) { VideoGestures(player::setPlaybackSpeed) }
+    var inputGeneration by remember(player) { mutableIntStateOf(0) }
     var pauseAnchor by remember(player) { mutableStateOf<Long?>(null) }
     fun pauseVideo() {
+        gestures.cancel()
+        inputGeneration++
+        scrub = null
+        feedback = ""
         firstPlay = false
         val anchor = pauseAnchor ?: player.currentPosition
         val freeze = pauseAnchor == null && player.currentMediaItem != null
@@ -199,7 +209,11 @@ fun VideoScreen(
                 else if (!playWhenReady) visible = true
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) player.pause()
+                if (playbackState == Player.STATE_ENDED) {
+                    gestures.cancel()
+                    inputGeneration++
+                    player.pause()
+                }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = isPlaying
@@ -231,14 +245,31 @@ fun VideoScreen(
             player.release()
         }
     }
-    DisposableEffect(full) {
+    val originalOrientation = rememberSaveable { activity.requestedOrientation }
+    var preferredOrientation by rememberSaveable { mutableIntStateOf(originalOrientation) }
+    fun toggleFullScreen() {
+        if (!full) {
+            preferredOrientation = if (activity.resources.configuration.orientation ==
+                android.content.res.Configuration.ORIENTATION_PORTRAIT)
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        full = !full
+    }
+    val immersive = full
+    DisposableEffect(immersive) {
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        if (full) {
+        if (immersive) {
             bars.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             bars.hide(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = preferredOrientation
         }
-        onDispose { if (full) bars.show(WindowInsetsCompat.Type.systemBars()) }
+        onDispose {
+            if (immersive && !activity.isChangingConfigurations) {
+                bars.show(WindowInsetsCompat.Type.systemBars())
+                activity.requestedOrientation = originalOrientation
+            }
+        }
     }
     BackHandler {
         when {
@@ -248,9 +279,9 @@ fun VideoScreen(
             else -> back()
         }
     }
-    LaunchedEffect(visible, playing, menu, gestureEpoch, scrub) {
+    LaunchedEffect(visible, playing, menu, gestureEpoch, scrub, locked) {
         if (
-            visible &&
+            visible && !locked &&
                 playing &&
                 menu.isEmpty() &&
                 scrub == null &&
@@ -291,7 +322,37 @@ fun VideoScreen(
             modifier = Modifier.fillMaxSize(),
         )
         Box(
-            Modifier.fillMaxSize().pointerInput(locked, step, holdSpeed, speed) {
+            Modifier.fillMaxSize().semantics {
+                if (locked) {
+                    customActions = listOf(CustomAccessibilityAction(activity.getString(R.string.unlock)) {
+                        locked = false
+                        visible = true
+                        true
+                    })
+                } else {
+                    customActions = buildList {
+                        if (item.duration > 0 && player.isCurrentMediaItemSeekable) {
+                            add(CustomAccessibilityAction(activity.getString(R.string.seek_back)) {
+                                seek(player.currentPosition - step * 1000L)
+                                true
+                            })
+                            add(CustomAccessibilityAction(activity.getString(R.string.seek_forward)) {
+                                seek(player.currentPosition + step * 1000L)
+                                true
+                            })
+                        }
+                        add(CustomAccessibilityAction(activity.getString(
+                            if (wantsPlayback) R.string.pause_playback else R.string.play)) {
+                            if (player.playWhenReady) pauseVideo() else requestPlay()
+                            true
+                        })
+                        if (zoom != 1f) add(CustomAccessibilityAction(activity.getString(R.string.zoom_reset)) {
+                            zoom = 1f
+                            true
+                        })
+                    }
+                }
+            }.pointerInput(locked, step, holdSpeed, speed, inputGeneration, menu, player) {
                 if (locked) {
                     detectTapGestures { visible = true }
                     return@pointerInput
@@ -303,6 +364,10 @@ fun VideoScreen(
                     var single: Job? = null
                     awaitEachGesture {
                         val down = awaitFirstDown()
+                        val lifecycleGeneration = inputGeneration
+                        val pointer = down.id.value
+                        val session = gestures.begin(pointer)
+                        val seekable = item.duration > 0 && player.isCurrentMediaItemSeekable
                         val start = player.currentPosition
                         var moved = false
                         var pinched = false
@@ -312,15 +377,17 @@ fun VideoScreen(
                         val hold =
                             gestureScope.launch {
                                 delay(350)
+                                if (!gestures.owns(pointer, session)) return@launch
                                 held = true
                                 single?.cancel()
                                 if (down.position.x > size.width / 2) {
-                                    player.setPlaybackSpeed(holdSpeed)
-                                    feedback = holdSpeed.toString() + "×"
-                                } else {
+                                    feedback = if (gestures.accelerate(pointer, session, priorSpeed, holdSpeed))
+                                        holdSpeed.toString() + "×"
+                                    else activity.getString(R.string.speed_already_set, priorSpeed.toString())
+                                } else if (seekable) {
                                     feedback =
                                         "−" + step + activity.getString(R.string.seconds_suffix)
-                                    while (isActive) {
+                                    while (isActive && gestures.owns(pointer, session) && player.currentPosition > 0) {
                                         seek(player.currentPosition - step * 1000L)
                                         delay(250)
                                     }
@@ -329,10 +396,15 @@ fun VideoScreen(
                         try {
                             do {
                                 val event = awaitPointerEvent()
+                                if (inputGeneration != lifecycleGeneration || locked || menu.isNotEmpty() ||
+                                    event.changes.any { it.isConsumed }) {
+                                    single?.cancel()
+                                    return@awaitEachGesture
+                                }
                                 if (event.changes.size > 1) {
                                     hold.cancel()
                                     single?.cancel()
-                                    player.setPlaybackSpeed(priorSpeed)
+                                    if (gestures.owns(pointer, session)) gestures.cancel()
                                     pinched = true
                                     scrub = null
                                     zoom = (zoom * event.calculateZoom()).coerceIn(1f, 3f)
@@ -340,15 +412,13 @@ fun VideoScreen(
                                 } else if (!pinched) {
                                     val point = event.changes.first()
                                     val dx = point.position.x - down.position.x
-                                    if (
-                                        !moved &&
-                                            abs(dx) > viewConfiguration.touchSlop &&
-                                            abs(dx) > abs(point.position.y - down.position.y)
-                                    ) {
-                                        moved = true
+                                    val dy = point.position.y - down.position.y
+                                    if (!moved && maxOf(abs(dx), abs(dy)) > viewConfiguration.touchSlop) {
                                         hold.cancel()
                                         single?.cancel()
-                                        player.setPlaybackSpeed(priorSpeed)
+                                        if (gestures.owns(pointer, session)) gestures.cancel()
+                                        if (!seekable || abs(dy) >= abs(dx)) return@awaitEachGesture
+                                        moved = true
                                     }
                                     if (moved) {
                                         scrub =
@@ -363,16 +433,18 @@ fun VideoScreen(
                             commit = true
                         } finally {
                             hold.cancel()
-                            player.setPlaybackSpeed(priorSpeed)
-                            if (commit) scrub?.let { seek(it) }
+                            if (gestures.owns(pointer, session)) gestures.cancel()
+                            if (commit && moved && !pinched && inputGeneration == lifecycleGeneration) {
+                                scrub?.let { seek(it) }
+                            }
                             scrub = null
                         }
                         if (!pinched && !held && !moved) {
                             val now = android.os.SystemClock.uptimeMillis()
                             val side = if (down.position.x < size.width / 2) -1 else 1
-                            if (side == priorSide && now - priorTap <= viewConfiguration.doubleTapTimeoutMillis) {
+                            if (seekable && side == priorSide && now - priorTap <= viewConfiguration.doubleTapTimeoutMillis) {
                                 single?.cancel()
-                                priorTap = 0
+                                priorTap = now
                                 val direction = side
                                 seek(player.currentPosition + direction * step * 1000L)
                                 feedback =
@@ -386,6 +458,7 @@ fun VideoScreen(
                                 single =
                                     gestureScope.launch {
                                         delay(viewConfiguration.doubleTapTimeoutMillis)
+                                        if (inputGeneration != lifecycleGeneration || locked || menu.isNotEmpty()) return@launch
                                         visible = !visible
                                         gestureEpoch++
                                     }
@@ -467,13 +540,18 @@ fun VideoScreen(
                             color = Color.White,
                         )
                         if (zoom != 1f)
-                            Action(Icons.Outlined.ZoomOut, activity.getString(R.string.zoom_reset)) {
+                            Action(Icons.Outlined.ZoomOut, activity.getString(R.string.zoom_reset), tint = Color.White) {
                                 zoom = 1f
                             }
-                        Action(Icons.Outlined.Lock, activity.getString(R.string.lock)) { locked = true }
-                        Action(Icons.Outlined.Fullscreen, activity.getString(R.string.fullscreen)) {
-                            full = !full
+                        Action(Icons.Outlined.Lock, activity.getString(R.string.lock), tint = Color.White) {
+                            gestures.cancel()
+                            inputGeneration++
+                            scrub = null
+                            locked = true
                         }
+                        Action(if (full) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                            activity.getString(if (full) R.string.exit_fullscreen else R.string.fullscreen),
+                            tint = Color.White, onClick = ::toggleFullScreen)
                     }
                 }
             }

@@ -295,4 +295,6 @@
   <string name="video_options">Параметры видео</string>
   <string name="video_scale">Масштаб</string>
   <string name="video_info">Сведения о видео</string>
+  <string name="speed_already_set">Текущая скорость %1$s× уже не ниже выбранной</string>
+  <string name="exit_fullscreen">Выйти из полноэкранного режима</string>
 </resources>
