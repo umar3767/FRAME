@@ -83,20 +83,15 @@ device_adb shell am start -W -n "$pkg/com.frame.eclipse.MainActivity" | tee evid
 wait "$recording_pid"
 device_adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -F "$pkg"
 device_adb exec-out screencap -p > evidence/launch.png
-# Exercise the renderer-sensitive viewport changes last, after collecting independent
-# player, transfer, benchmark and network evidence. Both groups remain mandatory.
-benchmark=com.frame.eclipse.DeviceFlowTest#measureTwentyTabTransitions
-rotation=com.frame.eclipse.DeviceFlowTest#videoSurvivesLandscapeAndRestoresPortrait
-viewport=com.frame.eclipse.DeviceFlowTest#homeAndLibraryAtFourWidthsWithLargeText
-cat tools/baseline-device-tests.txt tools/core-device-tests.txt > evidence/required-tests.txt
-[[ $(grep -Fxc "$viewport" evidence/required-tests.txt) == 1 ]]
-[[ $(grep -Fxc "$rotation" evidence/required-tests.txt) == 1 ]]
-[[ $(grep -Fxc "$benchmark" evidence/required-tests.txt) == 1 ]]
-grep -Fvx -e "$viewport" -e "$rotation" -e "$benchmark" evidence/required-tests.txt > evidence/core-tests-required.txt
-printf '%s\n' "$viewport" > evidence/viewport-required.txt
-# Android's instrumentation command may exit zero even on assertion failure.
-timeout -k 10 25m adb shell am instrument -w -r -e notClass "com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest,$viewport,$rotation,$benchmark" "$runner" | tee evidence/device-tests.txt
 mkdir -p evidence/screens
+device_adb pull /sdcard/Download/frame-qa/startup.mp4 evidence/screens/startup.mp4
+test -s evidence/screens/startup.mp4
+# Exercise the renderer-sensitive flows independently of startup recording
+# and the five-minute audio lock. Exclude only the exact scenarios scheduled
+# elsewhere so any newly discovered test is still run by default.
+viewport=$(cat evidence/viewport-required.txt)
+separate=$(cat evidence/{flows,viewport,rotation,navigation}-required.txt | paste -sd, -)
+timeout -k 10 25m adb shell am instrument -w -r -e notClass "com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest,$separate" "$runner" | tee evidence/device-tests.txt
 device_adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result
 if device_adb exec-out run-as "$pkg" cat files/frame-direct-timings.csv > evidence/direct-timings.csv; then

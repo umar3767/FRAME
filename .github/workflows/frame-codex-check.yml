@@ -32,6 +32,7 @@ jobs:
           persist-credentials: false
       - name: Verify all 120 acceptance IDs and recorded evidence fields
         run: python3 tools/check-acceptance-matrix.py
+      - run: python3 tools/partition-device-tests.py
       - name: Reserve disk space on the ephemeral runner
         shell: bash
         run: |
@@ -76,6 +77,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk apks/
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/
           cp evidence/upgrade/previous.apk apks/
+      - run: ./gradlew --stop
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -104,8 +106,22 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader -feature -Vulkan -no-boot-anim -partition-size 2048
           disable-animations: false
           script: timeout -k 15 115m bash tools/device-check.sh
-      # Boot a clean instance for rotation. A driver crash after landscape must
-      # not destroy the main suite's measurements, source checks or screenshots.
+      # Keep long audio, sources, interactive screens, rotation and frame
+      # measurements independent when the emulator loses its graphics transport.
+      - name: Verify interactive flows on a fresh API 35 emulator
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+        with:
+          avd-name: frame-core-api35
+          force-avd-creation: false
+          api-level: 35
+          arch: x86_64
+          cores: 2
+          ram-size: 3072M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-snapshot -wipe-data -noaudio -gpu swiftshader -feature -Vulkan -no-boot-anim -partition-size 2048
+          disable-animations: false
+          script: bash tools/check-isolated-ui.sh flows
       - name: Verify video rotation on a fresh API 35 emulator
         if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
@@ -167,7 +183,7 @@ jobs:
       - name: Report local validation evidence
         if: always()
         run: |
-          for report in evidence/device-tests.txt evidence/viewport-test.txt evidence/rotation-test.txt evidence/navigation-test.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
+          for report in evidence/device-tests.txt evidence/flows-test.txt evidence/viewport-test.txt evidence/rotation-test.txt evidence/navigation-test.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
             if [[ -f "$report" ]]; then
               echo "::group::$report"
               tail -n 45 "$report"
