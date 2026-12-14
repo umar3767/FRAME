@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.frame.eclipse.FrameApp
+import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import kotlinx.coroutines.*
 
@@ -164,6 +165,21 @@ fun Label(text: String, size: Int = 15, muted: Boolean = false, modifier: Modifi
         overflow = TextOverflow.Ellipsis,
         color = if (muted) colors.onSurfaceVariant else colors.onSurface,
     )
+}
+
+@Composable
+internal fun LaunchBrand() {
+    Box(Modifier.fillMaxSize().background(Frame.colors.bg).platinumWave(hero = false), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(108.dp).clip(RoundedCornerShape(25.dp))) {
+                Image(androidx.compose.ui.res.painterResource(R.drawable.frame_graphite), null, Modifier.fillMaxSize())
+                Image(androidx.compose.ui.res.painterResource(R.drawable.frame_mark), null, Modifier.fillMaxSize())
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("FRAME", color = Frame.colors.text, fontFamily = FrameSans, fontSize = 24.sp,
+                letterSpacing = 6.sp, fontWeight = FontWeight.Medium)
+        }
+    }
 }
 
 @Composable

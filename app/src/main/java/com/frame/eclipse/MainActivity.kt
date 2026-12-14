@@ -65,12 +65,18 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) accept(intent)
         else savedInstanceState.getString("cancelJob")?.let { cancelRequest = it to savedInstanceState.getInt("cancelAttempt") }
-        setContent { Frame() }
+        val freshActivity = savedInstanceState == null
+        val settings = (application as FrameApp).settings
+        splash.setKeepOnScreenCondition { settings.value == null }
+        setContent {
+            val prefs by settings.collectAsStateWithLifecycle()
+            prefs?.let { Frame(it, freshActivity) }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -122,20 +128,17 @@ class MainActivity : ComponentActivity() {
     )
 
     @Composable
-    private fun Frame() {
+    private fun Frame(prefs: androidx.datastore.preferences.core.Preferences, freshActivity: Boolean) {
         val app = application as FrameApp
         val dao = app.db.catalog()
         val catalog = remember { dao.media() }
         val queue = remember { dao.jobs() }
-        val items by catalog.collectAsStateWithLifecycle(emptyList())
+        val catalogItems by catalog.collectAsStateWithLifecycle(initialValue = null)
+        val items = catalogItems.orEmpty()
         val observedJobs by queue.collectAsStateWithLifecycle(initialValue = null)
         val jobs = observedJobs.orEmpty()
         val recovery by remember { dao.relocatable() }.collectAsStateWithLifecycle(emptyList())
         var relocate by remember { mutableStateOf<JobRow?>(null) }
-        val prefs by
-            app.prefs.values.collectAsStateWithLifecycle(
-                androidx.datastore.preferences.core.emptyPreferences()
-            )
         val dark =
             when (prefs[Preferences.theme]) {
                 "light" -> false
@@ -356,7 +359,7 @@ class MainActivity : ComponentActivity() {
                     else index >= 0
                 if (route != requestedRoute || tab != requestedTab || c !== controller ||
                     !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
-                if (!available || items.none { it.id == item.id }) {
+                if (!available || catalogItems.orEmpty().none { it.id == item.id }) {
                     notify(getString(R.string.reimport))
                     return@launch
                 }
@@ -567,6 +570,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+                    if (freshActivity && route.isEmpty() && tab == 0 && review == null) {
+                        val reducedMotion = rememberReducedMotion()
+                        AnimatedVisibility(
+                            visible = catalogItems == null,
+                            enter = EnterTransition.None,
+                            exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(FrameMotion.Controls)),
+                        ) { LaunchBrand() }
                     }
                     SnackbarHost(
                         snack,

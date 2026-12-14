@@ -160,6 +160,62 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun savedThemeAppliesBeforeFirstDrawAndSurvivesRecreation(): Unit = runBlocking {
+        val theme = Preferences.theme
+        val previous = app.prefs.values.first()[theme] ?: "system"
+        val night = android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val mask = android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        val chooseLight = (app.resources.configuration.uiMode and mask) == night
+        val chosen = if (chooseLight) "light" else "dark"
+        val firstDraw = CompletableDeferred<Boolean>()
+        val observer = object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) {
+                if (activity !is MainActivity) return
+                val window = activity.window
+                val view = window.decorView
+                view.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+                    override fun onDraw() {
+                        val bars = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                        firstDraw.complete(bars.isAppearanceLightStatusBars)
+                        view.post { if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnDrawListener(this) }
+                    }
+                })
+            }
+            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+        }
+        try {
+            app.prefs.set(theme, chosen)
+            withTimeout(5000) { app.settings.first { it?.get(theme) == chosen } }
+            app.registerActivityLifecycleCallbacks(observer)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                assertEquals(chooseLight, withTimeout(10000) { firstDraw.await() })
+                find(By.desc(app.getString(R.string.settings)))
+                scenario.recreate()
+                find(By.desc(app.getString(R.string.settings)))
+                scenario.onActivity { activity ->
+                    val bars = androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                    assertEquals(chooseLight, bars.isAppearanceLightStatusBars)
+                }
+                capture("saved-theme-home")
+                scenario.onActivity { activity ->
+                    activity.setContent { Eclipse(!chooseLight) { com.frame.eclipse.ui.LaunchBrand() } }
+                }
+                label("FRAME")
+                capture("launch-brand")
+            }
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(observer)
+            app.prefs.set(theme, previous)
+            withTimeout(5000) { app.settings.first { it?.get(theme) == previous } }
+        }
+    }
+
+    @Test
     fun emptyHomePreservesInputAndOnlySubmitsAnExplicitValidLink() {
         val submissions = java.util.concurrent.CopyOnWriteArrayList<String>()
         val scenario = ActivityScenario.launch(MainActivity::class.java)

@@ -5,6 +5,9 @@ import androidx.room.Room
 import com.frame.eclipse.acquisition.*
 import com.frame.eclipse.data.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.stateIn
 
 class FrameApp : Application() {
     private val storageScope =
@@ -72,6 +75,14 @@ class FrameApp : Application() {
     val db by lazy { Room.databaseBuilder(this, FrameDb::class.java, "frame.db").build() }
     val media by lazy { MediaRepository(this, db) }
     val prefs by lazy { Preferences(this) }
+    internal val settings by lazy {
+        prefs.values.retryWhen { failure, attempt ->
+            if (failure !is java.io.IOException) return@retryWhen false
+            if (attempt == 0L) emit(androidx.datastore.preferences.core.emptyPreferences())
+            delay(5000)
+            true
+        }.stateIn(storageScope + Dispatchers.IO, SharingStarted.Eagerly, null)
+    }
     private val coverStore = lazy { CoverStore(this) }
     val covers by coverStore
 
