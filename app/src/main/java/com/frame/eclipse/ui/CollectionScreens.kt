@@ -63,43 +63,50 @@ fun Home(
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(Modifier.fillMaxWidth().platinumWave(hero = true).padding(horizontal = contentGutter)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 100.dp),
+        val linkInk = Color(0xFF202124)
+        val wordmarkSize = with(LocalDensity.current) { 26.dp.toSp() }
+        Column(Modifier.fillMaxWidth().homeWave().padding(horizontal = contentGutter)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 108.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("FRAME", letterSpacing = 7.3.sp, fontWeight = FontWeight.Medium,
-                    fontSize = 26.sp, fontFamily = FrameSans, color = Color(0xFF151517))
+                Text("FRAME", letterSpacing = .31.em, fontWeight = FontWeight.Normal,
+                    fontSize = wordmarkSize, fontFamily = FrameSans, color = Color(0xFF151517))
                 Action(Icons.Outlined.Settings, context.getString(R.string.settings),
-                    modifier = Modifier.clip(FrameShapes.pill).background(Frame.colors.surface), onClick = settings)
+                    modifier = Modifier.clip(FrameShapes.pill)
+                        .background(Color(0xC43A3B40)).border(.75.dp, Color(0x66FFFFFF), FrameShapes.pill),
+                    tint = Color.White, onClick = settings)
             }
-            Column(Modifier.fillMaxWidth().frameSurface(RoundedCornerShape(32.dp)).padding(14.dp)) {
+            Column(Modifier.fillMaxWidth().downloadSurface().padding(horizontal = 14.dp, vertical = 16.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 54.dp)
-                    .clip(FrameShapes.pill).background(Frame.colors.mutedSurface)
-                    .border(1.dp, Frame.colors.outline, FrameShapes.pill).padding(start = 16.dp),
+                    .clip(FrameShapes.pill).background(Brush.verticalGradient(
+                        listOf(Color(0xFFD4D5D9), Color(0xFFF2F2F4))))
+                    .border(1.dp, Color(0xFF74757B), FrameShapes.pill).padding(start = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Link, null, Modifier.size(22.dp), tint = Frame.colors.muted)
+                    Icon(Icons.Outlined.Link, null, Modifier.size(22.dp), tint = linkInk)
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(value = url, onValueChange = change, singleLine = true,
-                        modifier = Modifier.weight(1f), cursorBrush = SolidColor(Frame.colors.ink),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = Frame.colors.text),
+                        modifier = Modifier.weight(1f), cursorBrush = SolidColor(linkInk),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = linkInk),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { submit(url) }),
                         decorationBox = { field ->
                             Box {
-                                if (url.isEmpty()) Label(context.getString(R.string.paste_link), 15, true)
+                                if (url.isEmpty()) Text(context.getString(R.string.paste_link),
+                                    color = Color(0xFF424348), style = MaterialTheme.typography.bodyMedium)
                                 field()
                             }
                         })
-                    if (url.isNotEmpty()) Action(Icons.Outlined.Close, context.getString(R.string.clear_link)) { change("") }
-                    Action(Icons.Outlined.ContentPaste, context.getString(R.string.paste_clipboard)) {
+                    if (url.isNotEmpty()) Action(Icons.Outlined.Close, context.getString(R.string.clear_link), tint = linkInk) { change("") }
+                    Action(Icons.Outlined.ContentPaste, context.getString(R.string.paste_clipboard), tint = linkInk) {
                         clipboard.getText()?.text?.let { text -> change(text); submit(text) }
                     }
                 }
                 if (invalid) Text(context.getString(R.string.single_https),
                     Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    color = Frame.colors.error, style = MaterialTheme.typography.bodySmall)
+                    color = Color(0xFF65181B), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(FrameShapes.pill)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 52.dp).clip(FrameShapes.pill)
                     .background(Brush.verticalGradient(listOf(Color(0xFF222327), Frame.colors.download)))
+                    .border(.75.dp, Color(0xFF45464A), FrameShapes.pill)
                     .framePressable { submit(url) }, verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     Icon(Icons.Outlined.FileDownload, null, Modifier.size(22.dp), tint = Frame.colors.onDownload)
@@ -239,7 +246,7 @@ fun Library(
             if (id != null) { anchor = id; anchorOffset = offset }
         }
     }
-    Column(Modifier.fillMaxSize().platinumWave(hero = false).padding(horizontal = contentGutter)) {
+    Column(Modifier.fillMaxSize().platinumWave().padding(horizontal = contentGutter)) {
         Heading(
             if (selected.isNotEmpty()) context.getString(R.string.selected_count) + selected.size
             else if (history) context.getString(R.string.history)
@@ -418,7 +425,7 @@ fun Downloads(
     val byId = remember(media) { media.associateBy { it.id } }
     val visible = if (tab == 0) jobs.filter { !it.stage.terminal }
         else jobs.asReversed().filter { it.stage == Stage.COMPLETE && !it.historyHidden }
-    Column(Modifier.fillMaxSize().platinumWave(hero = false).padding(horizontal = contentGutter)) {
+    Column(Modifier.fillMaxSize().platinumWave().padding(horizontal = contentGutter)) {
         Heading(context.getString(R.string.downloads)) {
             Box {
                 Action(Icons.Outlined.MoreVert, context.getString(R.string.download_menu)) { menu = true }

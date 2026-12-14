@@ -106,7 +106,7 @@ fun AudioScreen(
     Column(
         Modifier.fillMaxSize()
             
-            .platinumWave(hero = false)
+            .platinumWave()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = contentGutter),
         horizontalAlignment = Alignment.CenterHorizontally,

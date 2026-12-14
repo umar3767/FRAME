@@ -169,7 +169,7 @@ fun Label(text: String, size: Int = 15, muted: Boolean = false, modifier: Modifi
 
 @Composable
 internal fun LaunchBrand() {
-    Box(Modifier.fillMaxSize().background(Frame.colors.bg).platinumWave(hero = false), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Frame.colors.bg).platinumWave(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(108.dp).clip(RoundedCornerShape(25.dp))) {
                 Image(androidx.compose.ui.res.painterResource(R.drawable.frame_graphite), null, Modifier.fillMaxSize())
