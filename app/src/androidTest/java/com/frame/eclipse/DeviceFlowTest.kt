@@ -3,6 +3,7 @@ package com.frame.eclipse
 import android.Manifest
 import android.graphics.Bitmap
 import android.view.ViewGroup
+import android.view.MotionEvent
 import androidx.activity.compose.setContent
 import androidx.core.view.descendants
 import androidx.media3.common.Player
@@ -829,6 +830,74 @@ class DeviceFlowTest {
         } finally {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
+            scenario.close()
+            app.media.delete(video)
+        }
+    }
+
+    @Test
+    fun pausedVideoRestoresSpeedOnReleaseCancelAndBackground(): Unit = runBlocking {
+        val video = importFixture("visual.mp4", "Проверка отмены удержания")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            press(app.getString(R.string.library))
+            label(video.title).click()
+            playerControl(app.getString(R.string.pause_playback)).click()
+            playerControl(app.getString(R.string.play))
+            lateinit var player: Player
+            scenario.onActivity {
+                val root = it.window.decorView as ViewGroup
+                player = requireNotNull(root.descendants.filterIsInstance<PlayerView>().single().player)
+                player.setPlaybackSpeed(1.25f)
+            }
+            withTimeout(10000) {
+                while (!withContext(Dispatchers.Main) { player.playbackState == Player.STATE_READY }) delay(50)
+            }
+            val initial = withContext(Dispatchers.Main) { player.currentPosition }
+            var downAt = 0L
+            fun touch(action: Int, x: Float = .8f) {
+                scenario.onActivity {
+                    val root = it.window.decorView
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (action == MotionEvent.ACTION_DOWN) downAt = now
+                    val event = MotionEvent.obtain(downAt, now, action, root.width * x, root.height * .42f, 0)
+                    event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    try {
+                        it.dispatchTouchEvent(event)
+                    } finally {
+                        event.recycle()
+                    }
+                }
+            }
+            suspend fun expectSpeed(expected: Float) {
+                withTimeout(3000) {
+                    while (withContext(Dispatchers.Main) {
+                        assertFalse(player.playWhenReady)
+                        assertEquals(initial, player.currentPosition)
+                        player.playbackParameters.speed != expected
+                    }) delay(20)
+                }
+            }
+            for (action in listOf(MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL)) {
+                touch(MotionEvent.ACTION_DOWN)
+                expectSpeed(2f)
+                touch(action)
+                expectSpeed(1.25f)
+            }
+            touch(MotionEvent.ACTION_DOWN, .2f)
+            touch(MotionEvent.ACTION_MOVE, .75f)
+            delay(500)
+            capture("video-scrub")
+            touch(MotionEvent.ACTION_CANCEL, .75f)
+            expectSpeed(1.25f)
+            touch(MotionEvent.ACTION_DOWN)
+            expectSpeed(2f)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            expectSpeed(1.25f)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            playerControl(app.getString(R.string.play))
+            expectSpeed(1.25f)
+        } finally {
             scenario.close()
             app.media.delete(video)
         }

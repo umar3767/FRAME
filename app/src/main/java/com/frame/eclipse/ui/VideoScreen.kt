@@ -3,6 +3,8 @@ package com.frame.eclipse.ui
 import android.content.*
 import android.content.pm.ActivityInfo
 import android.media.MediaMetadataRetriever
+import android.graphics.Bitmap
+import android.os.SystemClock
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
@@ -44,9 +46,11 @@ import com.frame.eclipse.R
 import com.frame.eclipse.data.Media
 import com.frame.eclipse.domain.Rules
 import com.frame.eclipse.playback.PlayerPositions
+import com.frame.eclipse.playback.ScrubFrames
 import com.frame.eclipse.playback.VideoGestures
 import kotlin.math.abs
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.conflate
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -306,7 +310,30 @@ fun VideoScreen(
         position = player.currentPosition
         gestureEpoch++
     }
-    val file = remember(item.id) { app.media.file(item) }
+    val previews = remember(item.id) {
+        ScrubFrames<Bitmap>(SystemClock::elapsedRealtime) { ms ->
+            withContext(Dispatchers.IO) {
+                try {
+                    val path = app.media.file(item).path
+                    val reader = MediaMetadataRetriever()
+                    try {
+                        reader.setDataSource(path)
+                        ensureActive()
+                        // The scaled API fits the native aspect inside this box, also for portrait.
+                        if (android.os.Build.VERSION.SDK_INT < 27) null
+                        else reader.getScaledFrameAtTime(ms * 1000L,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192)
+                    } finally {
+                        reader.release()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null // Missing, corrupt or unsupported media still has a time preview.
+                }
+            }
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color(0xFF09090B)).clipToBounds()) {
         AndroidView(
             factory = {
@@ -584,35 +611,20 @@ fun VideoScreen(
         }
         val target = scrub
         if (target != null) {
-            val bucket = target / 200
-            val frame by
-                produceState<android.graphics.Bitmap?>(null, bucket) {
-                    delay(100)
-                    value =
-                        withContext(Dispatchers.IO) {
-                            val r = MediaMetadataRetriever()
-                            try {
-                                r.setDataSource(file.path)
-                                if (android.os.Build.VERSION.SDK_INT < 27) null
-                                else
-                                    r.getScaledFrameAtTime(
-                                        bucket * 200000,
-                                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                        192,
-                                        108,
-                                    )
-                            } catch (_: Exception) {
-                                null
-                            } finally {
-                                r.release()
-                            }
-                        }
+            val frame by produceState<Bitmap?>(null, previews) {
+                if (android.os.Build.VERSION.SDK_INT >= 27) {
+                    snapshotFlow { scrub?.div(200) }.conflate().collect {
+                        value = previews.at { scrub }
+                    }
                 }
+            }
             Column(
-                Modifier.align(Alignment.Center),
+                Modifier.align(Alignment.Center)
+                    .background(Color.Black.copy(alpha = .72f), FrameShapes.control)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                frame?.let { Image(it.asImageBitmap(), null, Modifier.size(128.dp, 72.dp)) }
+                frame?.let { Image(it.asImageBitmap(), null, Modifier.size(128.dp, 80.dp)) }
                 Text(time(target), color = Color.White)
             }
         }
