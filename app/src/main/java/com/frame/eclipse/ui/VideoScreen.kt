@@ -48,6 +48,7 @@ import com.frame.eclipse.domain.Rules
 import com.frame.eclipse.playback.PlayerPositions
 import com.frame.eclipse.playback.ScrubFrames
 import com.frame.eclipse.playback.VideoGestures
+import com.frame.eclipse.playback.VideoSubtitles
 import kotlin.math.abs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.conflate
@@ -63,7 +64,6 @@ fun VideoScreen(
 ) {
     val activity = requireNotNull(androidx.activity.compose.LocalActivity.current)
     val app = activity.application as FrameApp
-    val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
     val controlDuration = if (reducedMotion) 0 else Motion.controls
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -79,29 +79,12 @@ fun VideoScreen(
                 .build()
         }
     val positions = remember(player) { PlayerPositions(player, app) }
-    fun media(): MediaItem {
-        val builder =
-            MediaItem.Builder()
-                .setMediaId(item.id)
-                .setUri(android.net.Uri.fromFile(app.media.file(item)))
-        sidecar?.let {
-            val uri = android.net.Uri.parse(it)
-            val mime = activity.contentResolver.getType(uri).orEmpty()
-            val type =
-                if (mime.contains("vtt") || uri.lastPathSegment.orEmpty().endsWith(".vtt", true))
-                    MimeTypes.TEXT_VTT
-                else MimeTypes.APPLICATION_SUBRIP
-            builder.setSubtitleConfigurations(
-                listOf(
-                    MediaItem.SubtitleConfiguration.Builder(uri)
-                        .setMimeType(type)
-                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                        .build()
-                )
-            )
-        }
-        return builder.build()
+    val video = remember(item.id) {
+        MediaItem.Builder().setMediaId(item.id)
+            .setUri(android.net.Uri.fromFile(app.media.file(item))).build()
     }
+    var subtitleRequest by remember(player) { mutableStateOf(sidecar?.let { android.net.Uri.parse(it) }) }
+    var subtitlesDisabled by rememberSaveable(item.id) { mutableStateOf(false) }
     var visible by remember { mutableStateOf(true) }
     var locked by rememberSaveable { mutableStateOf(false) }
     var full by rememberSaveable { mutableStateOf(false) }
@@ -160,21 +143,39 @@ fun VideoScreen(
 
     val subtitlePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                runCatching {
-                    activity.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
-                }
-                sidecar = uri.toString()
-                restored = player.currentPosition
-                player.setMediaItem(media(), restored)
-                player.prepare()
-            }
+            if (uri != null) subtitleRequest = uri
         }
+    LaunchedEffect(player, subtitleRequest) {
+        val uri = subtitleRequest ?: return@LaunchedEffect
+        val parsed = try {
+            withContext(Dispatchers.IO) {
+                if (uri.scheme != ContentResolver.SCHEME_CONTENT) null
+                else activity.contentResolver.openInputStream(uri)?.use { VideoSubtitles.parse(it) }
+            }
+        } catch (_: Exception) {
+            ensureActive()
+            null
+        }
+        ensureActive()
+        if (subtitleRequest != uri) return@LaunchedEffect
+        subtitleRequest = null
+        if (parsed == null) {
+            feedback = activity.getString(R.string.invalid_subtitles)
+            return@LaunchedEffect
+        }
+        if (sidecar != uri.toString()) subtitlesDisabled = false
+        sidecar = uri.toString()
+        restored = player.currentPosition
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesDisabled).build()
+        player.setMediaSource(parsed.source(app, video), restored)
+        player.prepare()
+    }
     LaunchedEffect(player) {
-        player.setMediaItem(media(), restored)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesDisabled).build()
+        player.setMediaItem(video, restored)
         player.prepare()
         player.setPlaybackSpeed(speed)
         if (firstPlay) {
@@ -669,7 +670,9 @@ fun VideoScreen(
     }
     if (menu == "sub") {
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-        val tracks = groups.flatMap { g -> (0 until g.length).map { g to it } }
+        val tracks = groups.flatMap { g ->
+            (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it }
+        }
         val labels =
             tracks.mapIndexed { i, (g, n) ->
                 val track = g.getTrackFormat(n)
@@ -689,13 +692,16 @@ fun VideoScreen(
                     subtitlePicker.launch(
                         arrayOf("text/*", "application/x-subrip", "application/octet-stream")
                     )
-                activity.getString(R.string.disable) ->
+                activity.getString(R.string.disable) -> {
+                    subtitlesDisabled = true
                     player.trackSelectionParameters =
                         player.trackSelectionParameters
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                             .build()
+                }
                 else -> {
+                    subtitlesDisabled = false
                     val (g, n) = tracks[labels.indexOf(label)]
                     player.trackSelectionParameters =
                         player.trackSelectionParameters

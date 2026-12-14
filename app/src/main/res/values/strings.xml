@@ -297,4 +297,5 @@
   <string name="video_info">Сведения о видео</string>
   <string name="speed_already_set">Текущая скорость %1$s× уже не ниже выбранной</string>
   <string name="exit_fullscreen">Выйти из полноэкранного режима</string>
+  <string name="invalid_subtitles">Не удалось открыть субтитры. Выберите SRT или VTT до 4 МБ.</string>
 </resources>
