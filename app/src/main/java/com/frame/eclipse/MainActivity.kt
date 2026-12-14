@@ -206,6 +206,8 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(shared) {
             shared?.let { (_, s) ->
                 shared = null
+                val incoming = runCatching { Rules.sourceUrl(s) }.getOrNull()
+                if (review != null && incoming == review) return@let
                 if ((url.isNotBlank() && url != s) || review != null) replacement = s
                 else receive(s)
             }

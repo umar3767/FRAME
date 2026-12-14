@@ -427,6 +427,99 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun duplicateValidShareKeepsOnePreviewAndBackLeavesQueueUntouched(): Unit = runBlocking {
+        val url = "https://frame-fixture.invalid/owned.mp4"
+        val dao = app.db.catalog()
+        val before = dao.jobs().first().map { it.id }
+        fun send(delivery: Int) = android.content.Intent(app, MainActivity::class.java)
+            .setAction(android.content.Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(android.content.Intent.EXTRA_TEXT, url).putExtra("delivery", delivery)
+        val scenario = ActivityScenario.launch<MainActivity>(send(1))
+        try {
+            val panel = By.desc(app.getString(R.string.close_panel))
+            find(panel)
+            suspend fun repeatShare(delivery: Int) {
+                scenario.onActivity { it.startActivity(send(delivery)) }
+                withTimeout(10000) {
+                    while (true) {
+                        var seen = false
+                        scenario.onActivity { seen = it.intent.getIntExtra("delivery", 0) == delivery }
+                        if (seen) break
+                        delay(50)
+                    }
+                }
+                instrumentation.waitForIdleSync()
+                device.waitForIdle()
+            }
+            repeatShare(2)
+            assertFalse(device.hasObject(By.text(app.getString(R.string.replace_link))))
+            find(panel)
+            assertTrue(device.pressBack())
+            assertTrue("One Back must close the only preview", device.wait(Until.gone(panel), 10000))
+            assertEquals(url, find(By.clazz("android.widget.EditText")).text)
+            repeatShare(3)
+            find(panel)
+            scenario.recreate()
+            find(panel)
+            assertTrue(device.pressBack())
+            assertTrue(device.wait(Until.gone(panel), 10000))
+            assertEquals(before, dao.jobs().first().map { it.id })
+        } finally { scenario.close() }
+    }
+
+    @Test
+    fun failedDownloadRetriesThroughActiveTabAndOpensVerifiedResult(): Unit = runBlocking {
+        app.startup.await()
+        val dao = app.db.catalog()
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val source = importFixture("owned.mp4", "Источник повтора")
+        val id = UUID.randomUUID().toString()
+        val title = "Повтор загрузки " + id.take(6)
+        val failed = JobRow(id, "media:" + source.id, title, "MP3", null, null,
+            System.currentTimeMillis(), stage = Stage.FAILED, attempt = 1)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val connection = withContext(Dispatchers.Main) {
+            androidx.media3.session.MediaController.Builder(app, androidx.media3.session.SessionToken(
+                app, android.content.ComponentName(app, com.frame.eclipse.playback.AudioService::class.java)
+            )).buildAsync()
+        }
+        try {
+            val controller = connection.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            dao.enqueue(listOf(failed))
+            press(app.getString(R.string.downloads))
+            label(title)
+            label(app.getString(R.string.failed))
+            press(app.getString(R.string.restart))
+            withTimeout(60000) {
+                dao.jobs().first { rows -> rows.any { it.id == id && it.stage == Stage.COMPLETE } }
+            }
+            val item = requireNotNull(dao.find(id))
+            assertTrue(app.media.file(item).length() > 0)
+            assertEquals("audio/mpeg", item.mime)
+            assertEquals(2, dao.job(id)?.attempt)
+            label(app.getString(R.string.finished)).click()
+            label(item.title).click()
+            find(By.desc(app.getString(R.string.collapse_player)))
+            label(item.title)
+            assertEquals(id, withContext(Dispatchers.Main) { controller.currentMediaItem?.mediaId })
+            assertTrue(app.media.file(source).isFile)
+        } finally {
+            withContext(Dispatchers.Main) {
+                if (connection.isDone && !connection.isCancelled) connection.get().let { c ->
+                    if (c.currentMediaItem?.mediaId == id) { c.stop(); c.clearMediaItems() }
+                }
+                androidx.media3.session.MediaController.releaseFuture(connection)
+            }
+            scenario.close()
+            dao.find(id)?.let { app.media.delete(it) }
+            app.media.delete(source)
+            app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
+        }
+    }
+
+    @Test
     fun coldAndWarmShareRetainEditableInput() {
         fun send(value: String) =
             android.content
