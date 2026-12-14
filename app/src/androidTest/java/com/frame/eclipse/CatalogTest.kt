@@ -383,7 +383,12 @@ class CatalogTest {
             entry.writeText("cached")
             java.nio.file.Files.createSymbolicLink(link.toPath(), external.toPath())
             val unknown = File(art, "notes.txt").apply { writeText("keep") }
-            store.clear()
+            assertEquals(6L, store.diskBytes())
+            val report = store.clearWithReport()
+            assertEquals(6L, report.removedBytes)
+            assertEquals(0, report.failedEntries)
+            assertEquals(0L, store.diskBytes())
+            assertEquals(0L, store.clearWithReport().removedBytes)
             assertFalse(entry.exists())
             assertEquals("owned", original.readText())
             assertEquals("keep", unknown.readText())

@@ -41,7 +41,8 @@ fun PreferencesScreen(
     var section by rememberSaveable { mutableStateOf("") }
     var sheet by remember { mutableStateOf("") }
     var versions by remember { mutableStateOf("") }
-    var cache by remember { mutableLongStateOf(0) }
+    var cache by remember { mutableStateOf<Long?>(null) }
+    var clearingCache by remember { mutableStateOf(false) }
     var free by remember { mutableLongStateOf(0) }
     var updateCheck by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
@@ -80,11 +81,13 @@ fun PreferencesScreen(
         }
     androidx.activity.compose.BackHandler(section.isNotEmpty()) { section = "" }
     LaunchedEffect(section) {
-        if (section.isEmpty() || section == context.getString(R.string.storage))
-            withContext(Dispatchers.IO) {
-                cache = app.covers.diskBytes()
-                free = app.filesDir.usableSpace
+        if (section.isEmpty() || section == context.getString(R.string.storage)) {
+            val (cached, available) = withContext(Dispatchers.IO) {
+                runCatching { app.covers.diskBytes() }.getOrNull() to app.filesDir.usableSpace
             }
+            cache = cached
+            free = available
+        }
         if (section == context.getString(R.string.updates))
             versions =
                 runCatching { app.engine.versions().lines().take(2).joinToString(" · ") }
@@ -219,28 +222,22 @@ fun PreferencesScreen(
                     Spacer(Modifier.height(8.dp))
                     Text(bytes(free), fontSize = 33.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(20.dp))
-                    val shownTotal = (mediaBytes.toDouble() + cache.coerceAtLeast(0).toDouble() + free.coerceAtLeast(0).toDouble()).coerceAtLeast(1.0)
+                    val knownCache = cache?.coerceAtLeast(0L) ?: 0L
+                    val shownTotal = (mediaBytes.toDouble() + knownCache.toDouble() + free.coerceAtLeast(0).toDouble()).coerceAtLeast(1.0)
                     Row(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceVariant)) {
                         if (mediaBytes > 0) Box(Modifier.weight((mediaBytes / shownTotal).toFloat()).fillMaxHeight().background(colors.primary))
-                        if (cache > 0) Box(Modifier.weight((cache / shownTotal).toFloat()).fillMaxHeight().background(colors.onSurfaceVariant))
+                        if (knownCache > 0) Box(Modifier.weight((knownCache / shownTotal).toFloat()).fillMaxHeight().background(colors.onSurfaceVariant))
                         if (free > 0) Spacer(Modifier.weight((free / shownTotal).toFloat()))
                     }
                     Spacer(Modifier.height(18.dp))
                     SandStorageRow(context.getString(R.string.library), bytes(mediaBytes))
                     HorizontalDivider(color = colors.onSurface.copy(alpha = .12f))
-                    SandStorageRow(context.getString(R.string.sand_cover_cache), bytes(cache))
+                    SandStorageRow(context.getString(R.string.sand_cover_cache),
+                        cache?.let { bytes(it) } ?: context.getString(R.string.cache_size_unknown))
                 }
                 Spacer(Modifier.height(24.dp))
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        withContext(Dispatchers.IO) {
-                            app.covers.clear()
-                            cache = app.covers.diskBytes()
-                            free = app.filesDir.usableSpace
-                        }
-                        notify(context.getString(R.string.cache_cleared))
-                    }
-                }, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = FrameShapes.control) {
+                OutlinedButton(onClick = { sheet = "clear-cache" }, enabled = !clearingCache,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = FrameShapes.control) {
                     Text(context.getString(R.string.clear_cache))
                 }
                 Spacer(Modifier.height(20.dp))
@@ -324,6 +321,46 @@ fun PreferencesScreen(
         }
     }
     when (sheet) {
+        "clear-cache" -> AlertDialog(
+            onDismissRequest = { sheet = "" },
+            shape = FrameShapes.card,
+            containerColor = colors.surface,
+            title = { Text(context.getString(R.string.clear_cache)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(context.getString(R.string.sand_cache_help))
+                    Text(cache?.let { context.getString(R.string.cache_clear_estimate, bytes(it)) }
+                        ?: context.getString(R.string.cache_size_unknown),
+                        color = colors.onSurfaceVariant)
+                }
+            },
+            dismissButton = { TextButton(onClick = { sheet = "" }) {
+                Text(context.getString(R.string.cancel))
+            } },
+            confirmButton = { TextButton(enabled = !clearingCache, onClick = {
+                sheet = ""
+                clearingCache = true
+                scope.launch {
+                    try {
+                        val report = withContext(Dispatchers.IO) { app.covers.clearWithReport() }
+                        val size = android.text.format.Formatter.formatFileSize(context, report.removedBytes)
+                        notify(context.getString(if (report.failedEntries == 0) R.string.cache_removed_bytes
+                            else R.string.cache_partly_cleared, size))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        notify(context.getString(R.string.cache_clear_failed))
+                    } finally {
+                        clearingCache = false
+                    }
+                    val (cached, available) = withContext(Dispatchers.IO) {
+                        runCatching { app.covers.diskBytes() }.getOrNull() to app.filesDir.usableSpace
+                    }
+                    cache = cached
+                    free = available
+                }
+            }) { Text(context.getString(R.string.confirm_clear_cache)) } },
+        )
         "licenses" ->
             Choices(
                 context.getString(R.string.license_texts),

@@ -298,4 +298,10 @@
   <string name="speed_already_set">Текущая скорость %1$s× уже не ниже выбранной</string>
   <string name="exit_fullscreen">Выйти из полноэкранного режима</string>
   <string name="invalid_subtitles">Не удалось открыть субтитры. Выберите SRT или VTT до 4 МБ.</string>
+  <string name="confirm_clear_cache">Очистить</string>
+  <string name="cache_clear_estimate">Примерный объём кеша: %1$s</string>
+  <string name="cache_size_unknown">Размер кеша неизвестен</string>
+  <string name="cache_removed_bytes">Кеш очищен. Удалено из кеша: %1$s</string>
+  <string name="cache_partly_cleared">Не весь кеш удалён. Удалено из кеша: %1$s</string>
+  <string name="cache_clear_failed">Не удалось очистить кеш</string>
 </resources>

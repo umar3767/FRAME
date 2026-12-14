@@ -217,6 +217,59 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun cacheClearRequiresConfirmationAndPreservesMedia(): Unit = runBlocking {
+        val audio = importFixture("tone.mp3", "Проверка очистки кеша")
+        val mediaFile = app.media.file(audio)
+        val originalBytes = mediaFile.readBytes()
+        val art = File(app.cacheDir, "art").apply { mkdirs() }
+        val id = UUID.randomUUID().toString()
+        val cached = File(art, "$id.jpg").apply { writeText("owned cache") }
+        val foreign = File(art, "$id.txt").apply { writeText("keep") }
+        val notices = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Eclipse(true) {
+                        com.frame.eclipse.ui.PreferencesScreen(app, listOf(audio), {}, { notices.add(it) })
+                    }
+                }
+            }
+            find(By.text(app.getString(R.string.sand_storage))).click()
+            val clear = app.getString(R.string.clear_cache)
+            val confirm = app.getString(R.string.confirm_clear_cache)
+            val clearSelector = By.text(clear)
+            if (device.wait(Until.findObject(clearSelector), 2000) == null) {
+                UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text(clear))
+            }
+            find(clearSelector).click()
+            find(By.text(confirm))
+            assertTrue(cached.exists())
+            assertTrue(notices.isEmpty())
+            capture("settings-cache-confirm")
+            find(By.text(app.getString(R.string.cancel))).click()
+            assertTrue(device.wait(Until.gone(By.text(confirm)), 12000))
+            assertTrue(cached.exists())
+            assertTrue(notices.isEmpty())
+            find(clearSelector).click()
+            find(By.text(confirm)).click()
+            withTimeout(12000) {
+                while (notices.isEmpty()) delay(100)
+            }
+            assertTrue(notices.single().startsWith(app.getString(R.string.cache_removed_bytes, "").trim()))
+            assertFalse(cached.exists())
+            assertEquals("keep", foreign.readText())
+            assertArrayEquals(originalBytes, mediaFile.readBytes())
+            assertTrue(app.media.available(audio))
+        } finally {
+            scenario.close()
+            cached.delete()
+            foreign.delete()
+            app.media.delete(audio)
+        }
+    }
+
+    @Test
     fun emptyHomePreservesInputAndOnlySubmitsAnExplicitValidLink() {
         val submissions = java.util.concurrent.CopyOnWriteArrayList<String>()
         val scenario = ActivityScenario.launch(MainActivity::class.java)

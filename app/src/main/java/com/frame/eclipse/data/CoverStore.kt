@@ -9,6 +9,9 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
 import java.io.File
+import java.io.IOException
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import kotlinx.coroutines.CancellationException
@@ -18,6 +21,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+data class CacheClearReport(val removedBytes: Long, val failedEntries: Int)
 
 class CoverStore(context: Context) {
     private val directory = File(context.cacheDir, "art")
@@ -29,7 +34,7 @@ class CoverStore(context: Context) {
 
     private fun entries(): List<File> {
         if (!Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return emptyList()
-        return directory.listFiles().orEmpty().filter {
+        return (directory.listFiles() ?: throw IOException("Cannot list cover cache")).filter {
             cacheName.matches(it.name) && Files.isRegularFile(it.toPath(), NOFOLLOW_LINKS)
         }
     }
@@ -44,15 +49,37 @@ class CoverStore(context: Context) {
         if (background) memory.evictAll() else memory.trimToSize(memory.size() / 2)
     }
 
-    fun diskBytes(): Long = entries().sumOf(File::length)
+    fun diskBytes(): Long = synchronized(lock) { entries().sumOf(File::length) }
 
-    fun clear() =
-        synchronized(lock) {
-            memory.evictAll()
-            generation++
-            for (entry in entries()) check(entry.delete() || !entry.exists())
-            Unit
+    // Keep the existing API for callers that require an all-or-error result.
+    fun clear() {
+        check(clearWithReport().failedEntries == 0) { "Cover cache was only partly cleared" }
+    }
+
+    fun clearWithReport(): CacheClearReport = synchronized(lock) {
+        memory.evictAll()
+        generation++
+        var removed = 0L
+        var failed = 0
+        for (entry in entries()) {
+            try {
+                // Recheck ownership without following links; report only successfully
+                // unlinked cache bytes, not a promise about filesystem free space.
+                val attributes = Files.readAttributes(entry.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                if (attributes.isRegularFile && Files.deleteIfExists(entry.toPath())) {
+                    val size = attributes.size().coerceAtLeast(0L)
+                    removed += minOf(size, Long.MAX_VALUE - removed)
+                }
+            } catch (_: NoSuchFileException) {
+                // An already absent entry contributes no removed bytes.
+            } catch (_: IOException) {
+                failed++
+            } catch (_: SecurityException) {
+                failed++
+            }
         }
+        CacheClearReport(removed, failed)
+    }
 
     private fun read(item: Media, file: File): Bitmap? {
         val reader = MediaMetadataRetriever()
