@@ -393,7 +393,10 @@ class DeviceFlowTest {
             System.currentTimeMillis(), stage = Stage.FAILED, attempt = 2)
         val queue = com.frame.eclipse.acquisition.TransferQueue(app, TransferKind.ALL, {}, {})
         val scenario = ActivityScenario.launch(MainActivity::class.java)
+        var failure: Throwable? = null
         try {
+            var originalTask = -1
+            scenario.onActivity { originalTask = it.taskId }
             dao.enqueue(listOf(job))
             fun action(row: JobRow) = queue.notification(row.title, row).actions.single {
                 it.title.toString() == app.getString(R.string.cancel_transfer)
@@ -401,30 +404,57 @@ class DeviceFlowTest {
             val stale = action(job.copy(attempt = 1))
             val current = action(job)
             assertNotEquals(stale, current)
+            suspend fun awaitDelivery(attempt: Int) {
+                withTimeout(10000) {
+                    while (true) {
+                        var delivered = false
+                        scenario.onActivity {
+                            assertEquals("Notification must reuse the FRAME task", originalTask, it.taskId)
+                            delivered = it.intent.data?.lastPathSegment == attempt.toString()
+                        }
+                        if (delivered) break
+                        delay(50)
+                    }
+                }
+                assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+            }
             current.send()
+            awaitDelivery(2)
             label(app.getString(R.string.keep_download)).click()
             assertTrue(device.wait(Until.gone(By.text(app.getString(R.string.keep_download))), 8000))
             assertEquals(Stage.FAILED, dao.job(id)?.stage)
             stale.send()
             // Wait for delivery to the running Activity, then verify no confirmation or command for attempt 2.
-            withTimeout(10000) {
-                while (true) {
-                    var delivered = false
-                    scenario.onActivity { delivered = it.intent.data?.lastPathSegment == "1" }
-                    if (delivered) break
-                    delay(50)
-                }
-            }
+            awaitDelivery(1)
             instrumentation.waitForIdleSync()
             assertFalse(device.hasObject(By.text(app.getString(R.string.confirm_cancel_transfer))))
             assertEquals(Stage.FAILED, dao.job(id)?.stage)
             current.send()
+            awaitDelivery(2)
             label(app.getString(R.string.confirm_cancel_transfer)).click()
             withTimeout(10000) { dao.jobs().first { rows -> rows.any { it.id == id && it.stage == Stage.CANCELLED } } }
+        } catch (error: Throwable) {
+            failure = error
+            runCatching { capture("notification-cancel-failure") }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
         } finally {
-            queue.close()
-            scenario.close()
-            app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id))
+            // A failed ActivityScenario.close() previously masked the original
+            // assertion. Keep both failures and always remove this test's fixture.
+            var cleanupFailure: Throwable? = null
+            for (cleanup in listOf<() -> Unit>(
+                { queue.close() },
+                { scenario.close() },
+                { app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id)) },
+            )) {
+                try { cleanup() } catch (error: Throwable) {
+                    val prior = cleanupFailure
+                    if (prior == null) cleanupFailure = error else prior.addSuppressed(error)
+                }
+            }
+            cleanupFailure?.let { error ->
+                val prior = failure
+                if (prior != null) prior.addSuppressed(error) else throw error
+            }
         }
     }
 

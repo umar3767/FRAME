@@ -60,11 +60,15 @@ internal class TransferQueue(
         }
 
     fun notification(text: String, job: JobRow? = null): Notification {
+        // Notifications are launched outside an Activity. Reuse FRAME's task
+        // instead of leaving its existing Activity paused behind a new instance.
+        val openFrame = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val open =
             PendingIntent.getActivity(
                 this,
                 0,
-                Intent(this, MainActivity::class.java),
+                openFrame,
                 PendingIntent.FLAG_IMMUTABLE,
             )
         val n =
@@ -80,8 +84,7 @@ internal class TransferQueue(
                 .appendPath(job.id).appendPath(job.attempt.toString()).build()
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             n.addAction(0, getString(R.string.cancel_transfer), PendingIntent.getActivity(this, 0,
-                Intent(this, MainActivity::class.java).setAction(MainActivity.CONFIRM_CANCEL).setData(target)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), flags))
+                Intent(openFrame).setAction(MainActivity.CONFIRM_CANCEL).setData(target), flags))
             if (job.stage == Stage.DOWNLOADING) {
                 val total = job.total
                 if (total != null && total > 0)

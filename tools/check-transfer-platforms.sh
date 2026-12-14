@@ -23,11 +23,19 @@ ANDROID_AVD_HOME=$(mktemp -d "$RUNNER_TEMP/frame-transfer-avds.XXXXXXXX")
 run_platform() (
     set -euo pipefail
     local api=$1 pkg="system-images;android-$1;google_apis;x86_64" name="frame-api-$1"
-    local report="$results/$api" pid="" installed_here=false
+    local report="$results/$api" pid="" installed_here=false gpu=swiftshader
+    # API 33/34 lost the GLES transport or segfaulted in recent runs.
+    # Use the same ANGLE software backend that allowed API 35 core to finish.
+    # Keep Android versions, display, notification-denied tests and assertions.
+    if (( api >= 33 )); then gpu=swangle; fi
     mkdir -p "$report"
     export ANDROID_SERIAL=emulator-5580
     cleanup() {
         if [[ -n "$pid" ]]; then
+            # Collect the actual final emulator state even when ADB or qemu crashes.
+            timeout -k 2 10 adb get-state > "$report/final-adb-state.txt" 2>&1 || true
+            timeout -k 2 15 adb logcat -d -s AndroidRuntime:E ActivityTaskManager:I > "$report/final-logcat.txt" 2>&1 || true
+            tail -n 80 "$report/emulator-$boot.log" > "$report/emulator-tail.txt" 2>/dev/null || true
             echo "Shutting down emulator API $api (pid $pid)"
             timeout -k 2 8 adb emu kill >/dev/null 2>&1 || true
             if ! timeout 20 tail --pid="$pid" -f /dev/null; then
@@ -50,7 +58,7 @@ run_platform() (
     for boot in 1 2; do
         echo "Starting API $api, boot $boot"
         "$emulator" -avd "$name" -port 5580 -no-window -no-snapshot -noaudio -no-boot-anim \
-            -gpu swiftshader -feature -Vulkan -cores 2 -memory 2048 -partition-size 2048 > "$report/emulator-$boot.log" 2>&1 &
+            -gpu "$gpu" -feature -Vulkan -cores 2 -memory 2048 -partition-size 2048 > "$report/emulator-$boot.log" 2>&1 &
         pid=$!
         deadline=$((SECONDS + 480))
         while (( SECONDS < deadline )) && kill -0 "$pid" 2>/dev/null; do
