@@ -448,35 +448,58 @@ class DeviceFlowTest {
             val stale = action(job.copy(attempt = 1))
             val current = action(job)
             assertNotEquals(stale, current)
-            suspend fun awaitDelivery(attempt: Int) {
-                withTimeout(10000) {
-                    while (true) {
-                        var delivered = false
+            // System UI contributes its launch privileges when a user taps a
+            // notification. A direct instrumentation send is not a System UI
+            // tap: targetSdk 34+ requires the sender to opt in explicitly.
+            // Apply this only to the fixture sender, never to production intents.
+            @Suppress("DEPRECATION")
+            fun sendAction(action: android.app.PendingIntent) {
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    val options = android.app.ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            if (android.os.Build.VERSION.SDK_INT >= 36)
+                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                            else android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                        )
+                    action.send(app, 0, null, null, null, null, options.toBundle())
+                } else action.send()
+            }
+            suspend fun awaitDelivery(attempt: Int, phase: String) {
+                var last = "no activity observation"
+                val resumed = withTimeoutOrNull(10000) {
+                    var complete = false
+                    while (!complete) {
+                        val scenarioState = scenario.state
                         scenario.onActivity {
                             assertEquals("Notification must reuse the FRAME task", originalTask, it.taskId)
-                            delivered = it.intent.data?.lastPathSegment == attempt.toString()
+                            val actual = it.intent.data?.lastPathSegment
+                            val lifecycle = it.lifecycle.currentState
+                            val focus = it.hasWindowFocus()
+                            last = "attempt=$actual, lifecycle=$lifecycle, scenario=$scenarioState, focus=$focus, finishing=${it.isFinishing}"
+                            complete = actual == attempt.toString() &&
+                                lifecycle == androidx.lifecycle.Lifecycle.State.RESUMED &&
+                                scenarioState == androidx.lifecycle.Lifecycle.State.RESUMED
                         }
-                        // onNewIntent can be delivered before onResume; wait for
-                        // both conditions within the same bounded deadline.
-                        if (delivered && scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED) break
-                        delay(50)
+                        if (!complete) delay(50)
                     }
-                }
-                assertEquals(androidx.lifecycle.Lifecycle.State.RESUMED, scenario.state)
+                    true
+                } == true
+                assertTrue("$phase: attempt $attempt did not reach RESUMED within 10s; $last; foreground=${device.currentPackageName}", resumed)
+                android.util.Log.i("FrameLifecycle", "$phase: $last")
             }
-            current.send()
-            awaitDelivery(2)
+            sendAction(current)
+            awaitDelivery(2, "first current action")
             label(app.getString(R.string.keep_download)).click()
             assertTrue(device.wait(Until.gone(By.text(app.getString(R.string.keep_download))), 8000))
             assertEquals(Stage.FAILED, dao.job(id)?.stage)
-            stale.send()
+            sendAction(stale)
             // Wait for delivery to the running Activity, then verify no confirmation or command for attempt 2.
-            awaitDelivery(1)
+            awaitDelivery(1, "stale action")
             instrumentation.waitForIdleSync()
             assertFalse(device.hasObject(By.text(app.getString(R.string.confirm_cancel_transfer))))
             assertEquals(Stage.FAILED, dao.job(id)?.stage)
-            current.send()
-            awaitDelivery(2)
+            sendAction(current)
+            awaitDelivery(2, "second current action")
             label(app.getString(R.string.confirm_cancel_transfer)).click()
             withTimeout(10000) { dao.jobs().first { rows -> rows.any { it.id == id && it.stage == Stage.CANCELLED } } }
         } catch (error: Throwable) {
