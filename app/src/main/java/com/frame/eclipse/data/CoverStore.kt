@@ -11,6 +11,11 @@ import android.util.LruCache
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -18,6 +23,8 @@ class CoverStore(context: Context) {
     private val directory = File(context.cacheDir, "art")
     private val lock = Any()
     private var generation = 0L
+    // Bound the number of locks while coalescing decodes of the same cache entry.
+    private val decoders = Array(64) { Mutex() }
     private val cacheName = Regex("(?:source-)?[a-zA-Z0-9_-]{1,128}\\.jpg|cover-[0-9]+\\.part")
 
     private fun entries(): List<File> {
@@ -32,6 +39,10 @@ class CoverStore(context: Context) {
         }
 
     fun cached(id: String): Bitmap? = memory.get(id)
+
+    internal fun trimMemory(background: Boolean) {
+        if (background) memory.evictAll() else memory.trimToSize(memory.size() / 2)
+    }
 
     fun diskBytes(): Long = entries().sumOf(File::length)
 
@@ -89,12 +100,17 @@ class CoverStore(context: Context) {
 
     suspend fun get(item: Media, file: File): Bitmap? = image(item.id) { read(item, file) }
 
-    suspend fun source(url: String, bytes: () -> ByteArray? = { null }): Bitmap? {
+    suspend fun source(url: String, bytes: suspend () -> ByteArray? = { null }): Bitmap? {
         val key = "source-" + java.util.UUID.nameUUIDFromBytes(SourceLinks.descriptor(url).toByteArray(Charsets.UTF_8))
         return image(key) { bytes()?.let(::decode) }
     }
 
-    private suspend fun image(key: String, load: () -> Bitmap?): Bitmap? =
+    private suspend fun image(key: String, load: suspend () -> Bitmap?): Bitmap? {
+        memory.get(key)?.let { return it }
+        return decoders[key.hashCode() and (decoders.size - 1)].withLock { loadImage(key, load) }
+    }
+
+    private suspend fun loadImage(key: String, load: suspend () -> Bitmap?): Bitmap? =
         withContext(Dispatchers.IO) {
             memory.get(key)?.let {
                 return@withContext it
@@ -117,9 +133,12 @@ class CoverStore(context: Context) {
             val cover =
                 try {
                     load()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: RuntimeException) {
                     null
                 } ?: return@withContext null
+            currentCoroutineContext().ensureActive()
             synchronized(lock) {
                 if (started != generation) return@withContext null
                 memory.put(key, cover)

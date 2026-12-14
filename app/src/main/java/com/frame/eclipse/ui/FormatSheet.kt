@@ -170,11 +170,11 @@ fun FormatSheet(
                                     first.preview
                                         ?: first.thumbnail?.let { link ->
                                             try {
-                                                app.engine.http.open(link).use { response ->
-                                                    val data =
-                                                        requireNotNull(response.body).source()
-                                                    if (data.request(2L * 1024 * 1024 + 1)) null
-                                                    else data.readByteArray()
+                                                app.engine.http.cancellable { http ->
+                                                    http.open(link).use { response ->
+                                                        val data = requireNotNull(response.body).source()
+                                                        if (data.request(2L * 1024 * 1024 + 1)) null else data.readByteArray()
+                                                    }
                                                 }
                                             } catch (e: Exception) {
                                                 if (e is CancellationException) throw e

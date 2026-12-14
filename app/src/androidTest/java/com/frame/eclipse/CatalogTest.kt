@@ -310,6 +310,38 @@ class CatalogTest {
     }
 
     @Test
+    fun concurrentCoverRequestsShareTheDecodeAndCancellationReleasesWaiters() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(ctx.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        val wrapped = object : android.content.ContextWrapper(ctx) { override fun getCacheDir() = dir }
+        val store = CoverStore(wrapped)
+        val url = "https://media.example.org/cover.mp3"
+        try {
+            val input = android.graphics.Bitmap.createBitmap(9, 7, android.graphics.Bitmap.Config.ARGB_8888)
+            val bytes = java.io.ByteArrayOutputStream().use {
+                check(input.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                it.toByteArray()
+            }
+            val started = CompletableDeferred<Unit>()
+            val cancelled = launch { store.source(url) { started.complete(Unit); awaitCancellation() } }
+            withTimeout(5000) { started.await() }
+            val loads = java.util.concurrent.atomic.AtomicInteger()
+            val requests = List(8) {
+                async(Dispatchers.Default) { store.source(url) { loads.incrementAndGet(); bytes } }
+            }
+            cancelled.cancelAndJoin()
+            val results = withTimeout(10000) { requests.awaitAll() }
+            assertEquals(1, loads.get())
+            assertEquals(9, requireNotNull(results.first()).width)
+            assertTrue(results.all { it === results.first() })
+            store.trimMemory(background = true)
+            val reloaded = requireNotNull(store.source(url) { error("Cover should still be on disk") })
+            assertNotSame(results.first(), reloaded)
+            assertEquals(7, reloaded.height)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
     fun downloadedCoverReopensUsingOnlyThePersistedSourceDescriptor() = runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val isolated = File(ctx.cacheDir, "cover-test-" + UUID.randomUUID()).apply { mkdirs() }

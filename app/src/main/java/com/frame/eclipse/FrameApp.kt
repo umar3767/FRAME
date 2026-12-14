@@ -72,6 +72,16 @@ class FrameApp : Application() {
     val db by lazy { Room.databaseBuilder(this, FrameDb::class.java, "frame.db").build() }
     val media by lazy { MediaRepository(this, db) }
     val prefs by lazy { Preferences(this) }
-    val covers by lazy { CoverStore(this) }
+    private val coverStore = lazy { CoverStore(this) }
+    val covers by coverStore
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (coverStore.isInitialized() && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            covers.trimMemory(background = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+        }
+    }
+
     val engine by lazy { Engine(this) }
 }
