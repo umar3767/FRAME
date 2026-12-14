@@ -85,13 +85,15 @@ device_adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResu
 device_adb exec-out screencap -p > evidence/launch.png
 # Exercise the renderer-sensitive viewport changes last, after collecting independent
 # player, transfer, benchmark and network evidence. Both groups remain mandatory.
+rotation=com.frame.eclipse.DeviceFlowTest#videoSurvivesLandscapeAndRestoresPortrait
 viewport=com.frame.eclipse.DeviceFlowTest#homeAndLibraryAtFourWidthsWithLargeText
 cat tools/baseline-device-tests.txt tools/core-device-tests.txt > evidence/required-tests.txt
 [[ $(grep -Fxc "$viewport" evidence/required-tests.txt) == 1 ]]
-grep -Fxv "$viewport" evidence/required-tests.txt > evidence/core-tests-required.txt
+[[ $(grep -Fxc "$rotation" evidence/required-tests.txt) == 1 ]]
+grep -Fvx -e "$viewport" -e "$rotation" evidence/required-tests.txt > evidence/core-tests-required.txt
 printf '%s\n' "$viewport" > evidence/viewport-required.txt
 # Android's instrumentation command may exit zero even on assertion failure.
-timeout -k 10 25m adb shell am instrument -w -r -e notClass "com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest,$viewport" "$runner" | tee evidence/device-tests.txt
+timeout -k 10 25m adb shell am instrument -w -r -e notClass "com.frame.eclipse.AuthorizedSourceTest,com.frame.eclipse.UpgradeTest,$viewport,$rotation" "$runner" | tee evidence/device-tests.txt
 mkdir -p evidence/screens
 device_adb pull /sdcard/Download/frame-qa/. evidence/screens/ >/dev/null 2>&1 || true
 result=$upgrade_result

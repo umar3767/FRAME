@@ -66,10 +66,21 @@ internal fun MiniAudio(item: Media, playing: Boolean, position: Long, hasNext: B
         }
     }
     if (options) EclipseSheet(onDismiss = { options = false }) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { options = false; hide() }
-            .padding(horizontal = contentGutter), verticalAlignment = Alignment.CenterVertically) { Text(hideLabel) }
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { options = false; stop() }
-            .semantics { contentDescription = stopLabel; role = Role.Button }.padding(horizontal = contentGutter),
-            verticalAlignment = Alignment.CenterVertically) { Text(stopLabel) }
+        MiniOption(hideLabel) { options = false; hide() }
+        MiniOption(stopLabel) { options = false; stop() }
+    }
+}
+
+@Composable
+private fun MiniOption(label: String, activate: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .clearAndSetSemantics {
+            contentDescription = label
+            role = Role.Button
+            onClick { activate(); true }
+        }
+        .clickable(role = Role.Button, onClick = activate)
+        .padding(horizontal = contentGutter), verticalAlignment = Alignment.CenterVertically) {
+        Text(label)
     }
 }

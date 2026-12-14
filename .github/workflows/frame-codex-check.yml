@@ -104,6 +104,22 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -gpu swiftshader -feature -Vulkan -no-boot-anim -partition-size 2048
           disable-animations: false
           script: timeout -k 15 115m bash tools/device-check.sh
+      # Boot a clean instance for rotation. A driver crash after landscape must
+      # not destroy the main suite's measurements, source checks or screenshots.
+      - name: Verify video rotation on a fresh API 35 emulator
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+        with:
+          avd-name: frame-core-api35
+          force-avd-creation: false
+          api-level: 35
+          arch: x86_64
+          cores: 2
+          ram-size: 3072M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-snapshot -wipe-data -noaudio -gpu swiftshader -feature -Vulkan -no-boot-anim -partition-size 2048
+          disable-animations: false
+          script: bash tools/check-video-rotation.sh
       - name: Check transfer scheduler on Android 26, 31, 33 and 34
         if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
         env:
@@ -137,7 +153,7 @@ jobs:
       - name: Report local validation evidence
         if: always()
         run: |
-          for report in evidence/device-tests.txt evidence/viewport-test.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
+          for report in evidence/device-tests.txt evidence/viewport-test.txt evidence/rotation-test.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
             if [[ -f "$report" ]]; then
               echo "::group::$report"
               tail -n 45 "$report"
@@ -172,7 +188,9 @@ jobs:
         if: always()
         with:
           name: FRAME-codex-qa
-          path: evidence/
+          path: |
+            evidence/
+            !evidence/upgrade/previous.apk
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

@@ -5,7 +5,7 @@ U03;Главная: продолжение;Большая карточка по 
 U04;Главная: недавние;3 последних добавленных файла.;"Ровно три последних добавленных, если доступны; не history order.";NOT RUN;;;;;
 U05;Обложки;Оригинальные цвета, никакого принудительного обесцвечивания.;"Цветные fixture covers без grayscale filter; original media unchanged.";NOT RUN;;;;;
 U06;Волна;Статичная, без лишней нагрузки.;"Wave static; idle frame trace without periodic redraw.";NOT RUN;;;;;
-U07;Пустая главная;Чистая страница и поле скачивания, без демонстрационных файлов.;Empty Home только поле и основные controls, no demo/placeholder cards.;NOT RUN;;;;;
+U07;Пустая главная;Чистая страница и поле скачивания, без демонстрационных файлов.;Empty Home только поле и основные controls, no demo/placeholder cards.;PASS;1738e3baccfd67c9aab25c46e84e775a333a3178;API 35 x86_64, GitHub-hosted KVM, preview code 15;DeviceFlowTest#emptyHomePreservesInputAndOnlySubmitsAnExplicitValidLink;На пустом экране не показаны продолжение и недавние. Поле сохранило ошибочный ввод, единственная явная отправка допустимого URL зарегистрирована один раз.;https://github.com/umar3767/FRAME/actions/runs/49150366919/job/151195648347
 U08;Медиатека;"Только компактный список, без Bento и сетки; поиск, фильтры, избранное, сортировка, контекстные действия.";"Compact list only; search/filter/favorite/sort/menu, no Bento/grid switch.";NOT RUN;;;;;
 U09;Формат;MP4 / MP3, большая обложка, только фактические форматы.;MP4/MP3, large preview, actual formats only, no bitrate selector.;NOT RUN;;;;;
 U10;Качество;"1080p или ближайшее доступное ниже; размер только выбранного варианта.";"1080p else highest available below; no hidden downgrade; selected size only.";NOT RUN;;;;;
