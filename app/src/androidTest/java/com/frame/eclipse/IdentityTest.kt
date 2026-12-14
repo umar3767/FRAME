@@ -51,4 +51,68 @@ class IdentityTest {
             }
         }
     }
+
+    @Test fun adaptiveForegroundFitsLauncherMasksAtSmallSizes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val sizes = listOf(24, 32, 48, 64)
+        val grid = Bitmap.createBitmap(4 * 80, 6 * 80, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(grid)
+        val launcher = context.getDrawable(R.mipmap.frame) as AdaptiveIconDrawable
+        val drawable = requireNotNull(launcher.foreground).mutate()
+        // Android's 108dp adaptive layers extend 18dp beyond the 72dp mask on each side.
+        for ((column, side) in sizes.withIndex()) {
+            val inset = side / 4
+            drawable.setBounds(-inset, -inset, side + inset, side + inset)
+            val mark = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            drawable.draw(Canvas(mark))
+            for (row in 0..5) {
+                val light = row < 3
+                val x = column * 80
+                val y = row * 80
+                canvas.save()
+                canvas.clipRect(x, y, x + 80, y + 80)
+                canvas.drawColor(if (light) Color.WHITE else Color.BLACK)
+                canvas.translate(x + (80 - side) / 2f, y + (80 - side) / 2f)
+                val outline = android.graphics.Path().apply {
+                    val extent = side.toFloat()
+                    val center = extent / 2
+                    val clockwise = android.graphics.Path.Direction.CW
+                    when (row % 3) {
+                        0 -> addCircle(center, center, center, clockwise)
+                        1 -> {
+                            moveTo(center, 0f)
+                            cubicTo(extent, 0f, extent, 0f, extent, center)
+                            cubicTo(extent, extent, extent, extent, center, extent)
+                            cubicTo(0f, extent, 0f, extent, 0f, center)
+                            cubicTo(0f, 0f, 0f, 0f, center, 0f)
+                            close()
+                        }
+                        else -> addRect(0f, 0f, extent, extent, clockwise)
+                    }
+                }
+                canvas.clipPath(outline)
+                val background = requireNotNull(launcher.background)
+                background.setBounds(-inset, -inset, side + inset, side + inset)
+                background.draw(canvas)
+                canvas.drawBitmap(mark, 0f, 0f, null)
+                canvas.restore()
+                val allowed = android.graphics.Region().apply {
+                    setPath(outline, android.graphics.Region(0, 0, side, side))
+                }
+                for (px in 0 until side) for (py in 0 until side) {
+                    if (Color.alpha(mark.getPixel(px, py)) >= 128) {
+                        assertTrue("Mask $row clips D at ${side}px", allowed.contains(px, py))
+                    }
+                }
+            }
+            mark.recycle()
+        }
+        val target = java.io.File(context.getExternalFilesDir(null), "launcher-masks.png")
+        target.outputStream().use { check(grid.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        grid.recycle()
+        val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
+        device.executeShellCommand("mkdir -p /sdcard/Download/frame-qa")
+        device.executeShellCommand("cp ${target.path} /sdcard/Download/frame-qa/launcher-masks.png")
+    }
 }

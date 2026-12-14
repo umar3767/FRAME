@@ -17,6 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -252,7 +258,7 @@ fun VideoScreen(
                     .getSystemService(AccessibilityManager::class.java)
                     .isTouchExplorationEnabled
         ) {
-            delay(3100)
+            delay(3000)
             visible = false
         }
     }
@@ -270,7 +276,7 @@ fun VideoScreen(
         gestureEpoch++
     }
     val file = remember(item.id) { app.media.file(item) }
-    Box(Modifier.fillMaxSize().background(FrameDark.bg).clipToBounds()) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF09090B)).clipToBounds()) {
         AndroidView(
             factory = {
                 PlayerView(it).apply {
@@ -404,77 +410,79 @@ fun VideoScreen(
                     androidx.compose.animation.core.tween(controlDuration, easing = easing)
                 ),
         ) {
-            Column(
-                Modifier.fillMaxSize()
-                    .systemBarsPadding()
-                    .background(Color.Black.copy(alpha = .32f))
-                    .padding(horizontal = 12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Action(
-                        Icons.Outlined.ArrowBack,
-                        activity.getString(R.string.back),
-                        onClick = back,
-                    )
-                    Text(item.title, Modifier.weight(1f), color = Color.White, maxLines = 2)
-                    Action(Icons.Outlined.Subtitles, activity.getString(R.string.subtitles)) {
-                        menu = "sub"
+            val shade = Color.Black.copy(alpha = .62f)
+            val format = item.fileName.substringAfterLast('.', item.mime.substringAfter('/')).uppercase()
+            Box(Modifier.fillMaxSize().systemBarsPadding()) {
+                Row(Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                    .background(Brush.verticalGradient(0f to shade, .68f to shade, 1f to Color.Transparent))
+                    .padding(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Action(Icons.Outlined.ArrowBack, activity.getString(R.string.back), tint = Color.White, onClick = back)
+                    Column(Modifier.weight(1f)) {
+                        Text(item.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(format, color = Color.White, style = MaterialTheme.typography.bodySmall)
                     }
-                    Action(Icons.Outlined.Speed, activity.getString(R.string.speed)) {
-                        menu = "speed"
+                    Action(Icons.Outlined.MoreHoriz, activity.getString(R.string.video_options), tint = Color.White) {
+                        menu = "options"
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                     Action(
-                        if (wantsPlayback) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        activity.getString(if (wantsPlayback) R.string.pause_playback else R.string.play),
-                    ) {
-                        if (player.playWhenReady) pauseVideo() else requestPlay()
-                    }
-                 }
-                Spacer(Modifier.weight(1f))
-                error?.let {
-                    TextButton(
-                        onClick = {
-                            player.prepare()
-                            requestPlay()
-                        }
-                    ) {
-                        Text(it + activity.getString(R.string.retry_suffix))
-                    }
+                val transport = activity.getString(if (wantsPlayback) R.string.pause_playback else R.string.play)
+                Box(Modifier.align(Alignment.Center).size(64.dp).clip(FrameShapes.pill).background(shade)
+                    .framePressable { if (player.playWhenReady) pauseVideo() else requestPlay() }
+                    .semantics {
+                        contentDescription = transport
+                        role = androidx.compose.ui.semantics.Role.Button
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(if (wantsPlayback) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        null, Modifier.size(36.dp), tint = Color.White)
                 }
-                Timeline(
-                    value = (scrub ?: position).coerceIn(0, item.duration).toFloat(),
-                    onValueChange = { scrub = it.toLong() },
-                    valueRange = 0f..item.duration.coerceAtLeast(1).toFloat(),
-                    onValueChangeFinished = {
-                        scrub?.let { seek(it) }
-                        scrub = null
-                    },
-                    ink = Color(0xfffff9f2),
-                    enabled = item.duration > 0 && player.isCurrentMediaItemSeekable,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        time(scrub ?: position) + " / " + time(item.duration),
-                        Modifier.weight(1f),
-                        color = Color.White,
-                    )
-                    if (zoom != 1f)
-                        Action(Icons.Outlined.ZoomOut, activity.getString(R.string.zoom_reset)) {
-                            zoom = 1f
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(0f to Color.Transparent, .24f to shade, 1f to shade))
+                    .padding(start = 12.dp, end = 12.dp, top = 24.dp)) {
+                    error?.let {
+                        TextButton(
+                            onClick = {
+                                player.prepare()
+                                requestPlay()
+                            }
+                        ) {
+                            Text(it + activity.getString(R.string.retry_suffix))
                         }
-                    Action(Icons.Outlined.Lock, activity.getString(R.string.lock)) { locked = true }
-                    Action(Icons.Outlined.Fullscreen, activity.getString(R.string.fullscreen)) {
-                        full = !full
+                    }
+                    Timeline(
+                        value = (scrub ?: position).coerceIn(0, item.duration).toFloat(),
+                        onValueChange = { scrub = it.toLong() },
+                        valueRange = 0f..item.duration.coerceAtLeast(1).toFloat(),
+                        onValueChangeFinished = {
+                            scrub?.let { seek(it) }
+                            scrub = null
+                        },
+                        ink = Color.White,
+                        enabled = item.duration > 0 && player.isCurrentMediaItemSeekable,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            time(scrub ?: position) + " / " + time(item.duration),
+                            Modifier.weight(1f),
+                            color = Color.White,
+                        )
+                        if (zoom != 1f)
+                            Action(Icons.Outlined.ZoomOut, activity.getString(R.string.zoom_reset)) {
+                                zoom = 1f
+                            }
+                        Action(Icons.Outlined.Lock, activity.getString(R.string.lock)) { locked = true }
+                        Action(Icons.Outlined.Fullscreen, activity.getString(R.string.fullscreen)) {
+                            full = !full
+                        }
                     }
                 }
             }
         }
         if (locked && visible)
             Box(Modifier.align(Alignment.TopEnd).systemBarsPadding()) {
-                Action(Icons.Outlined.LockOpen, activity.getString(R.string.unlock)) {
+                Action(Icons.Outlined.LockOpen, activity.getString(R.string.unlock),
+                    modifier = Modifier.clip(FrameShapes.pill).background(Color.Black.copy(alpha = .62f)),
+                    tint = Color.White) {
                     locked = false
                 }
             }
@@ -493,7 +501,8 @@ fun VideoScreen(
             },
             label = "seek",
         ) { message ->
-            if (message.isNotEmpty()) Text(message, color = Color.White)
+            if (message.isNotEmpty()) Text(message, color = Color.White, modifier = Modifier
+                .background(Color.Black.copy(alpha = .62f), FrameShapes.pill).padding(horizontal = 16.dp, vertical = 8.dp))
         }
         val target = scrub
         if (target != null) {
@@ -530,24 +539,52 @@ fun VideoScreen(
             }
         }
     }
-    if (menu == "speed")
-        Choices(
-            activity.getString(R.string.speed),
-            listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f).map { it.toString() + "×" },
-            { menu = "" },
-            selected = speed.toString() + "×",
-        ) {
-            speed = it.removeSuffix("×").toFloat()
-            player.setPlaybackSpeed(speed)
+    if (menu == "options") {
+        val entries = listOf(R.string.speed to "speed", R.string.subtitles to "sub",
+            R.string.video_scale to "scale", R.string.video_info to "info")
+        Choices(activity.getString(R.string.video_options), entries.map { activity.getString(it.first) },
+            { menu = "" }) { choice ->
+            menu = entries.first { activity.getString(it.first) == choice }.second
         }
+    }
+    if (menu == "info") EclipseSheet(onDismiss = { menu = "" }, navigateUp = { menu = "options" }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(contentGutter)) {
+            Text(item.title, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            Label(item.mime)
+            val size = player.videoSize
+            if (size.width > 0 && size.height > 0) Label("${size.width} × ${size.height}")
+            if (item.duration > 0) Label(time(item.duration))
+            Label(bytes(item.bytes))
+        }
+    }
+    if (menu == "speed" || menu == "scale") {
+        val resizing = menu == "scale"
+        val levels = if (resizing) listOf(1f, 1.25f, 1.5f, 2f, 2.5f, 3f)
+            else listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f)
+        val names = levels.map { level ->
+            if (resizing && level == 1f) activity.getString(R.string.zoom_reset) else "$level×"
+        }
+        EclipseSheet(onDismiss = { menu = "" }, navigateUp = { menu = "options" }) {
+            ChoiceRows(activity.getString(if (resizing) R.string.video_scale else R.string.speed),
+                names, names.getOrNull(levels.indexOf(if (resizing) zoom else speed))) { label ->
+                val value = levels[names.indexOf(label)]
+                if (resizing) zoom = value else {
+                    speed = value
+                    player.setPlaybackSpeed(speed)
+                }
+                menu = ""
+            }
+        }
+    }
     if (menu == "sub") {
         val groups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         val tracks = groups.flatMap { g -> (0 until g.length).map { g to it } }
         val labels =
             tracks.mapIndexed { i, (g, n) ->
-                g.getTrackFormat(n).label
-                    ?: g.getTrackFormat(n).language
-                    ?: activity.getString(R.string.track) + (i + 1)
+                val track = g.getTrackFormat(n)
+                val name = track.label ?: track.language ?: activity.getString(R.string.track)
+                "${i + 1}. $name"
             }
         Choices(
             activity.getString(R.string.subtitles),

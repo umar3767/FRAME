@@ -835,6 +835,54 @@ class DeviceFlowTest {
     }
 
     @Test
+    fun videoMenuPreservesPausedPositionAndAppliesZoomAndSpeed(): Unit = runBlocking {
+        val item = importFixture("visual.mp4", "Параметры пробного ролика")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            press(app.getString(R.string.library))
+            label(item.title).click()
+            playerControl(app.getString(R.string.pause_playback)).click()
+            val play = playerControl(app.getString(R.string.play))
+            val target = 60 * app.resources.displayMetrics.density
+            assertTrue(play.visibleBounds.width() >= target && play.visibleBounds.height() >= target)
+            fun view(activity: MainActivity) =
+                (activity.window.decorView as ViewGroup).descendants.filterIsInstance<PlayerView>().single()
+            var pausedAt = 0L
+            scenario.onActivity { pausedAt = requireNotNull(view(it).player).currentPosition }
+            fun choose(section: Int, option: String) {
+                press(app.getString(R.string.video_options))
+                label(app.getString(section)).click()
+                find(By.text(option)).click()
+                playerControl(app.getString(R.string.play))
+            }
+            choose(R.string.speed, "1.25×")
+            choose(R.string.video_scale, "1.5×")
+            scenario.onActivity {
+                val output = view(it)
+                val player = requireNotNull(output.player)
+                assertEquals(1.5f, output.scaleX, .001f)
+                assertEquals(output.scaleX, output.scaleY, .001f)
+                assertEquals(1.25f, player.playbackParameters.speed, .001f)
+                assertFalse(player.playWhenReady)
+                assertEquals(pausedAt, player.currentPosition)
+            }
+            press(app.getString(R.string.zoom_reset))
+            press(app.getString(R.string.video_options))
+            label(app.getString(R.string.video_info)).click()
+            label(item.mime)
+            capture("video-details")
+            device.pressBack()
+            label(app.getString(R.string.video_scale))
+            device.pressBack()
+            playerControl(app.getString(R.string.play))
+            scenario.onActivity { assertEquals(1f, view(it).scaleX, .001f) }
+        } finally {
+            scenario.close()
+            app.media.delete(item)
+        }
+    }
+
+    @Test
     fun videoSurvivesLandscapeAndRestoresPortrait(): Unit = runBlocking {
         val video = importFixture("visual.mp4", "Проверка поворота")
         val scenario = ActivityScenario.launch(MainActivity::class.java)

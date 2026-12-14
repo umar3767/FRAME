@@ -292,4 +292,7 @@
   <string name="confirm_remove_record">Убрать запись</string>
   <string name="frame_check_unavailable">Автоматическая проверка обновлений FRAME недоступна</string>
   <string name="queue_skipped_missing">Недоступные файлы пропущены в очереди</string>
+  <string name="video_options">Параметры видео</string>
+  <string name="video_scale">Масштаб</string>
+  <string name="video_info">Сведения о видео</string>
 </resources>
