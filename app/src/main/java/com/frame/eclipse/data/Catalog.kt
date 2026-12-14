@@ -215,6 +215,14 @@ interface Catalog {
 
     @Query("SELECT * FROM media WHERE id = :id") suspend fun find(id: String): Media?
 
+    @Query("SELECT * FROM media WHERE id IN (:ids)") suspend fun findMedia(ids: List<String>): List<Media>
+
+    @Transaction
+    suspend fun mediaInOrder(ids: List<String>): List<Media> {
+        val found = ids.distinct().chunked(500).flatMap { findMedia(it) }.associateBy { it.id }
+        return ids.mapNotNull(found::get)
+    }
+
     @Insert suspend fun add(media: Media)
 
     // The migration instrumentation also runs against the previously shipped APK.

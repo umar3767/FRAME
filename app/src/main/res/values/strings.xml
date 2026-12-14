@@ -291,4 +291,5 @@
   <string name="confirm_cancel_transfer">Да, отменить</string>
   <string name="confirm_remove_record">Убрать запись</string>
   <string name="frame_check_unavailable">Автоматическая проверка обновлений FRAME недоступна</string>
+  <string name="queue_skipped_missing">Недоступные файлы пропущены в очереди</string>
 </resources>

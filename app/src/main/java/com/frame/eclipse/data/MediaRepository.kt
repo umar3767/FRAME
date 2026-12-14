@@ -23,6 +23,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal data class PlayableAudio(val media: Media, val playback: androidx.media3.common.MediaItem)
+
 internal class StorageFull : java.io.IOException()
 
 class MediaRepository(private val context: Context, private val db: FrameDb) {
@@ -78,23 +80,34 @@ class MediaRepository(private val context: Context, private val db: FrameDb) {
 
     fun file(item: Media) = child(root, item.fileName)
 
-    fun available(item: Media): Boolean = try {
-        file(item).isFile
+    private fun availableFile(item: Media): File? = try {
+        file(item).takeIf { it.isFile }
     } catch (_: IllegalArgumentException) {
-        false
+        null
     } catch (_: IllegalStateException) {
-        false
+        null
     } catch (_: SecurityException) {
-        false
+        null
     }
 
-    fun playbackItem(item: Media): androidx.media3.common.MediaItem =
+    fun available(item: Media): Boolean = availableFile(item) != null
+
+    internal suspend fun prepareAudioQueue(ordered: List<Media>): List<PlayableAudio> = withContext(Dispatchers.IO) {
+        ordered.mapNotNull { media ->
+            ensureActive()
+            if (media.video) return@mapNotNull null
+            val file = availableFile(media) ?: return@mapNotNull null
+            PlayableAudio(media, playbackItem(media, file))
+        }
+    }
+
+    fun playbackItem(item: Media) = playbackItem(item, file(item))
+
+    private fun playbackItem(item: Media, file: File): androidx.media3.common.MediaItem =
         androidx.media3.common.MediaItem.Builder()
             .setMediaId(item.id)
-            .setUri(Uri.fromFile(file(item)))
-            .setMediaMetadata(
-                androidx.media3.common.MediaMetadata.Builder().setTitle(item.title).build()
-            )
+            .setUri(Uri.fromFile(file))
+            .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(item.title).build())
             .build()
 
     fun share(item: Media): Uri =

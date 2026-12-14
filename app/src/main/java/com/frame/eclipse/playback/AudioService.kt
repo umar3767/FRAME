@@ -111,24 +111,19 @@ class AudioService : MediaSessionService() {
             val generation = queueGeneration
             val saved = app.prefs.values.first()
             val ids = saved[Preferences.audioQueue].orEmpty().split(',').filter(String::isNotEmpty)
-            val media =
-                withContext(Dispatchers.IO) {
-                    ids.mapNotNull { app.db.catalog().find(it) }
-                        .filter { !it.video && app.media.file(it).isFile }
-                }
-            if (queueGeneration == generation && player.mediaItemCount == 0 && media.isNotEmpty()) {
-                val index =
-                    media.indexOfFirst { it.id == saved[Preferences.currentAudio] }.coerceAtLeast(0)
-                val current = media[index]
+            val entries = app.media.prepareAudioQueue(app.db.catalog().mediaInOrder(ids))
+            if (queueGeneration == generation && player.mediaItemCount == 0 && entries.isNotEmpty()) {
+                val index = entries.indexOfFirst { it.media.id == saved[Preferences.currentAudio] }.coerceAtLeast(0)
+                val current = entries[index].media
                 player.setMediaItems(
-                    media.map { app.media.playbackItem(it) },
+                    entries.map { it.playback },
                     index,
                     Rules.resume(current.position, current.duration, current.playbackComplete),
                 )
                 player.repeatMode =
                     (saved[Preferences.repeatMode] ?: Player.REPEAT_MODE_OFF).coerceIn(0, 2)
                 if (saved[Preferences.shuffleEnabled] == true) {
-                    val available = media.map { it.id }
+                    val available = entries.map { it.media.id }
                     val order = saved[Preferences.shuffleOrder].orEmpty().split(',').filter(String::isNotEmpty)
                         .ifEmpty { QueueOrder.start(available, emptyList(), current.id) }
                     installOrder(available, order)

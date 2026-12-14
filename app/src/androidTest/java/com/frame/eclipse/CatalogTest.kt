@@ -1,6 +1,7 @@
 package com.frame.eclipse
 
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.frame.eclipse.data.*
@@ -278,6 +279,34 @@ class CatalogTest {
             ctx.deleteDatabase(name)
         }
         Unit
+    }
+
+    @Test
+    fun restoredQueueKeepsOrderAcrossSqlBatchesAndSkipsMissingFiles() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(ctx, FrameDb::class.java).build()
+        val dir = File(ctx.cacheDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        val wrapped = object : android.content.ContextWrapper(ctx) { override fun getFilesDir() = dir }
+        try {
+            val repo = MediaRepository(wrapped, db)
+            val dao = db.catalog()
+            val rows = (0..1003).map { index ->
+                val id = UUID.randomUUID().toString()
+                Media(id, "Трек $index", "$id.mp3", "audio/mpeg", 1000, 1, 0, index.toLong())
+            }
+            db.withTransaction { rows.forEach { dao.add(it) } }
+            val ordered = rows.asReversed()
+            val loaded = dao.mediaInOrder(ordered.map { it.id } + "deleted")
+            assertEquals(ordered, loaded)
+            val present = listOf(ordered.first(), ordered[501], ordered.last())
+            present.forEach { repo.file(it).writeBytes(byteArrayOf(1)) }
+            val prepared = repo.prepareAudioQueue(loaded)
+            assertEquals(present, prepared.map { it.media })
+            assertEquals(present.map { it.id }, prepared.map { it.playback.mediaId })
+        } finally {
+            db.close()
+            dir.deleteRecursively()
+        }
     }
 
     @Test

@@ -266,44 +266,6 @@ class MainActivity : ComponentActivity() {
             )
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        fun play(item: Media, list: List<Media> = items) {
-            val c = controller
-            if (c == null) {
-                notify(getString(R.string.audio_connecting))
-                return
-            }
-            if (!app.media.available(item)) {
-                notify(getString(R.string.reimport))
-                return
-            }
-            if (item.video) {
-                c.pause()
-                miniHidden = true
-                explicitVideo = true
-                videoId = item.id
-                route = "video"
-                return
-            }
-            app.playbackOwner.chooseAudio()
-            if (c.currentMediaItem?.mediaId != item.id) {
-                val audio =
-                    list.filter { !it.video && app.media.available(it) }.ifEmpty { listOf(item) }
-                val playlist = audio.map(app.media::playbackItem)
-                c.setMediaItems(
-                    playlist,
-                    audio.indexOfFirst { it.id == item.id }.coerceAtLeast(0),
-                    Rules.resume(item.position, item.duration, item.playbackComplete),
-                )
-                c.prepare()
-            } else if (item.playbackComplete && !c.isPlaying) {
-                c.seekTo(0L)
-            }
-            miniHidden = false
-            c.play()
-            audioId = item.id
-            route = "audio"
-            notifications()
-        }
         val import =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
                 uris ->
@@ -374,26 +336,55 @@ class MainActivity : ComponentActivity() {
             pendingPlayback?.cancel()
             val requestedRoute = route
             val requestedTab = tab
-            if (controller != null) {
-                returnRoute.value = route
-                play(item, list)
-                return
-            }
             pendingPlayback = scope.launch {
-                notify(getString(R.string.audio_connecting))
-                val connected = withTimeoutOrNull(12_000L) {
-                    snapshotFlow { controller }.filterNotNull().first()
+                val c = controller ?: run {
+                    notify(getString(R.string.audio_connecting))
+                    withTimeoutOrNull(12_000L) { snapshotFlow { controller }.filterNotNull().first() }
                 }
-                // Do not open a player after the user has navigated elsewhere.
-                if (route != requestedRoute || tab != requestedTab) return@launch
-                if (connected == null) {
+                if (c == null) {
                     notify(getString(R.string.audio_disconnected))
                     return@launch
                 }
-                if (items.none { it.id == item.id }) return@launch
+                val reuse = !item.video && c.currentMediaItem?.mediaId == item.id
+                val ordered = if (item.video || reuse) emptyList()
+                    else if (list.any { it.id == item.id }) list else listOf(item)
+                val queue = if (ordered.isEmpty()) emptyList() else app.media.prepareAudioQueue(ordered)
+                val index = queue.indexOfFirst { it.media.id == item.id }
+                val available = if (item.video || reuse) withContext(Dispatchers.IO) { app.media.available(item) }
+                    else index >= 0
+                if (route != requestedRoute || tab != requestedTab || c !== controller ||
+                    !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                if (!available || items.none { it.id == item.id }) {
+                    notify(getString(R.string.reimport))
+                    return@launch
+                }
                 snack.currentSnackbarData?.dismiss()
                 returnRoute.value = route
-                play(item, list)
+                if (item.video) {
+                    c.pause()
+                    miniHidden = true
+                    explicitVideo = true
+                    videoId = item.id
+                    route = "video"
+                    return@launch
+                }
+                // A controller command may have selected another item while the disk check was pending.
+                if (reuse && c.currentMediaItem?.mediaId != item.id) {
+                    launchPlayer(item, list)
+                    return@launch
+                }
+                app.playbackOwner.chooseAudio()
+                if (!reuse) {
+                    c.setMediaItems(queue.map { it.playback }, index,
+                        Rules.resume(item.position, item.duration, item.playbackComplete))
+                    c.prepare()
+                } else if (item.playbackComplete && !c.isPlaying) c.seekTo(0L)
+                miniHidden = false
+                c.play()
+                audioId = item.id
+                route = "audio"
+                notifications()
+                if (!reuse && queue.size < ordered.count { !it.video }) notify(getString(R.string.queue_skipped_missing))
             }
         }
         LaunchedEffect(route, tab) {
