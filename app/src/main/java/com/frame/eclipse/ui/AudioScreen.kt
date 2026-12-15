@@ -56,8 +56,7 @@ fun AudioScreen(
     var eqRequest by remember { mutableIntStateOf(0) }
     var names by remember { mutableStateOf(listOf<String>()) }
     var status by remember { mutableIntStateOf(0) }
-    var pos by remember { mutableLongStateOf(controller.currentPosition) }
-    var drag by remember { mutableStateOf<Float?>(null) }
+    val position = rememberMiniPosition(controller, item.id)
     var feedback by remember { mutableStateOf("") }
     var feedbackEpoch by remember { mutableIntStateOf(0) }
     val palette = Frame.colors
@@ -81,12 +80,6 @@ fun AudioScreen(
     DisposableEffect(controller) {
         controller.addListener(listener)
         onDispose { controller.removeListener(listener) }
-    }
-    LaunchedEffect(controller, item.id) {
-        while (true) {
-            pos = controller.currentPosition
-            delay(250)
-        }
     }
     fun command(name: String, args: Bundle, after: (Bundle) -> Unit = {}) {
         val result = controller.sendCustomCommand(SessionCommand(name, Bundle.EMPTY), args)
@@ -152,20 +145,14 @@ fun AudioScreen(
         val format = if (item.mime == "audio/mpeg") "MP3" else item.mime.substringAfter('/').uppercase()
         Text(if (item.duration > 0) "$format · ${time(item.duration)}" else format, style = MaterialTheme.typography.bodySmall, color = muted)
         Spacer(Modifier.height(24.dp))
-        Timeline(
-            drag ?: pos.coerceIn(0, item.duration).toFloat(),
-            { drag = it },
-            valueRange = 0f..item.duration.coerceAtLeast(1).toFloat(),
-            onValueChangeFinished = {
-                drag?.let { controller.seekTo(it.toLong()) }
-                drag = null
-            },
-            enabled = controller.isCurrentMediaItemSeekable && item.duration > 0,
+        AudioTimeline(
+            mediaId = item.id,
+            duration = item.duration,
+            controller = controller,
+            position = position,
+            seekable = controller.isCurrentMediaItemSeekable && item.duration > 0,
+            muted = muted,
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(time(drag?.toLong() ?: pos), fontSize = 12.sp, color = muted)
-            Text(time(item.duration), fontSize = 12.sp, color = muted)
-        }
         Spacer(Modifier.height(20.dp))
         val controls = remember(controller, status) {
             AudioControls(controller.playWhenReady, controller.hasNextMediaItem(), controller.repeatMode,
@@ -310,5 +297,39 @@ fun AudioScreen(
         }
             }
         }
+    }
+}
+
+/** Keep 250 ms progress changes local to the timeline, not the full player/art/menu. */
+@Composable
+private fun AudioTimeline(
+    mediaId: String,
+    duration: Long,
+    controller: MediaController,
+    position: State<Long>,
+    seekable: Boolean,
+    muted: Color,
+) {
+    var drag by remember(mediaId, controller) { mutableStateOf<Float?>(null) }
+    val current = position.value
+    Timeline(
+        drag ?: current.coerceIn(0L, duration.coerceAtLeast(0L)).toFloat(),
+        { if (seekable) drag = it },
+        valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+        onValueChangeFinished = {
+            // A queue advance while dragging must never seek the next track.
+            drag?.let { target ->
+                if (controller.currentMediaItem?.mediaId == mediaId &&
+                    controller.isCurrentMediaItemSeekable && duration > 0) {
+                    controller.seekTo(target.toLong().coerceIn(0L, duration))
+                }
+            }
+            drag = null
+        },
+        enabled = seekable,
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(time(drag?.toLong() ?: current), fontSize = 12.sp, color = muted)
+        Text(time(duration), fontSize = 12.sp, color = muted)
     }
 }
