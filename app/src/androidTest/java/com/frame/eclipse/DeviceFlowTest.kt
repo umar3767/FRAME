@@ -471,52 +471,69 @@ class DeviceFlowTest {
                 val message = "FRAME ${id.take(8)} $phase"
                 manager.notify(tag, notificationId, queue.notification(message, row))
                 assertTrue("Notification shade did not open", device.openNotification())
-                fun ancestors(): List<UiObject2> {
-                    val node = device.findObject(By.text(message)) ?: return emptyList()
-                    val result = mutableListOf<UiObject2>()
-                    var current: UiObject2? = node
-                    while (current != null && result.size < 7) {
-                        val res = current.resourceName.orEmpty()
-                        if (res.endsWith("/notification_stack_scroller")) break
-                        result.add(current)
-                        current = current.parent
+                // The failure XML from 1dd7057 shows that the actual
+                // expandableNotificationRow is eight nodes above the text.
+                // Stop at the nearest row, never at the group summary or a
+                // neighboring completion notification.
+                fun fixtureCard(): UiObject2? {
+                    var current = device.findObject(By.text(message))
+                    repeat(16) {
+                        val node = current ?: return null
+                        val res = node.resourceName.orEmpty()
+                        if (res.endsWith("/expandableNotificationRow")) return node
+                        if (res.endsWith("/notification_children_container") ||
+                            res.endsWith("/notification_stack_scroller")) return null
+                        current = node.parent
                     }
-                    return result
+                    return null
                 }
-                // Android System UI styles notification actions in uppercase.
-                // The captured failure on eaee08d visibly shows ОТМЕНИТЬ.
-                // Match the exact localized label ignoring Unicode case, only
-                // within the fixture notification's ancestor chain.
                 val actionText = java.util.regex.Pattern.compile(
                     java.util.regex.Pattern.quote(actionLabel),
                     java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE
                 )
-                fun visibleAction(): UiObject2? = ancestors().firstNotNullOfOrNull { parent ->
-                    parent.findObjects(By.text(actionText)).singleOrNull {
+                fun visibleAction(card: UiObject2): UiObject2? =
+                    card.findObjects(By.text(actionText)).singleOrNull {
                         it.isEnabled && !it.visibleBounds.isEmpty
                     }
-                }
                 assertNotNull("Fixture notification missing: $phase",
                     device.wait(Until.findObject(By.text(message)), 12000))
-                var button = visibleAction()
-                if (button == null) {
-                    val expand = ancestors().firstNotNullOfOrNull { parent ->
-                        parent.findObject(By.res("android", "expand_button"))
-                            ?: parent.findObject(By.res("com.android.systemui", "expand_button"))
-                            ?: parent.findObject(By.descContains("Expand"))
+                var button: UiObject2? = null
+                val deadline = android.os.SystemClock.elapsedRealtime() + 10000
+                var lastExpansion = 0L
+                var expansionAttempts = 0
+                while (button == null && android.os.SystemClock.elapsedRealtime() < deadline) {
+                    try {
+                        val card = fixtureCard()
+                        if (card != null) {
+                            button = visibleAction(card)
+                            if (button != null) break
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            // Only click a confirmed collapsed expander; never
+                            // toggle an expanded card closed while waiting for
+                            // the System UI animation. The emulator is English.
+                            val expand = card.findObjects(By.res("android", "expand_button"))
+                                .singleOrNull {
+                                    it.contentDescription == "Expand" && it.isEnabled &&
+                                        it.isClickable && !it.visibleBounds.isEmpty
+                                }
+                            if (expand != null && expansionAttempts < 3 && now - lastExpansion >= 1500) {
+                                lastExpansion = now
+                                expansionAttempts++
+                                expand.click()
+                            } else if (expand == null && expansionAttempts == 0) {
+                                // Already expanded or OS uses another layout:
+                                // scroll only the actual fixture row, not a
+                                // neighboring notification. Re-query after it.
+                                if (card.visibleBounds.bottom >= device.displayHeight * 3 / 4) {
+                                    card.swipe(Direction.UP, 0.6f)
+                                    expansionAttempts++
+                                }
+                            }
+                        }
+                    } catch (_: StaleObjectException) {
+                        // Group re-layout replaces nodes; reacquire by text.
                     }
-                    if (expand != null) expand.click()
-                    else {
-                        val card = ancestors().firstOrNull {
-                            it.resourceName.orEmpty().endsWith("/expandableNotificationRow")
-                        } ?: ancestors().getOrNull(2) ?: error("Cannot locate notification card: $phase")
-                        card.swipe(Direction.DOWN, 0.7f)
-                    }
-                    val deadline = android.os.SystemClock.elapsedRealtime() + 10000
-                    while (button == null && android.os.SystemClock.elapsedRealtime() < deadline) {
-                        android.os.SystemClock.sleep(100)
-                        button = visibleAction()
-                    }
+                    if (button == null) android.os.SystemClock.sleep(150)
                 }
                 if (button == null) {
                     // Preserve the actual node tree for diagnosis instead of
