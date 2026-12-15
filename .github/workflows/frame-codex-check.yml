@@ -77,42 +77,6 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk apks/
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/
           cp evidence/upgrade/previous.apk apks/
-      # Compare with the checkpoint immediately before the lifecycle-aware
-      # audio-position work, not with unrelated historical runner timings.
-      - name: Build matched navigation benchmark baseline
-        id: paired_baseline
-        run: |
-          set -euo pipefail
-          baseline=03cfae6148eedd5a759879a0f07e362ddea403ec
-          root="$RUNNER_TEMP/frame-navigation-baseline"
-          worktree=$(mktemp -d)
-          mkdir -p "$root" evidence/paired-navigation
-          git worktree add --detach "$worktree" "$baseline"
-          trap 'git worktree remove --force "$worktree"' EXIT
-          # Require identical navigation test body, fixture and build inputs.
-          python3 - "$worktree" <<'PY'
-          import pathlib, sys
-          base = pathlib.Path(sys.argv[1])
-          rel = pathlib.Path("app/src/androidTest/java/com/frame/eclipse/DeviceFlowTest.kt")
-          def method(root):
-              text = (root / rel).read_text()
-              start = text.index("    fun measureTwentyTabTransitions()")
-              return text[start:text.index("\n    @Test", start)]
-          if method(base) != method(pathlib.Path(".")):
-              raise SystemExit("Navigation test changed: choose a matched baseline")
-          PY
-          git diff --exit-code "$baseline" HEAD -- app/src/androidTest/assets app/build.gradle.kts tools/build-engine.sh tools/frame-timings.py
-          mkdir -p "$worktree/app/build/generated"
-          cp -a app/build/generated/frameEngine "$worktree/app/build/generated/"
-          (cd "$worktree" && ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -x :app:buildEngine)
-          cp "$worktree/app/build/outputs/apk/debug/app-debug.apk" "$root/"
-          cp "$worktree/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "$root/"
-          tools/verify-apk.sh "$root/app-debug.apk" com.frame.eclipse.preview evidence/paired-navigation/baseline-package
-          diff <(grep 'certificate SHA-256 digest:' evidence/paired-navigation/baseline-package/signature.txt) \
-               <(grep 'certificate SHA-256 digest:' evidence/package/signature.txt)
-          printf '%s\n' "$baseline" > evidence/paired-navigation/baseline-commit.txt
-          git rev-parse HEAD > evidence/paired-navigation/candidate-commit.txt
-          sha256sum "$root/"*.apk apks/app-debug*.apk > evidence/paired-navigation/apk-sha256.txt
       - run: ./gradlew --stop
       - name: Enable KVM
         run: |
@@ -189,6 +153,44 @@ jobs:
           emulator-options: -no-window -no-snapshot -wipe-data -noaudio -gpu swangle -feature -Vulkan -no-boot-anim -partition-size 2048
           disable-animations: false
           script: bash tools/check-isolated-ui.sh navigation
+      # Compare with the checkpoint immediately before the lifecycle-aware
+      # audio-position work, not with unrelated historical runner timings.
+      - name: Build matched navigation benchmark baseline
+        id: paired_baseline
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          baseline=03cfae6148eedd5a759879a0f07e362ddea403ec
+          root="$RUNNER_TEMP/frame-navigation-baseline"
+          worktree=$(mktemp -d)
+          mkdir -p "$root" evidence/paired-navigation
+          git worktree add --detach "$worktree" "$baseline"
+          trap 'git worktree remove --force "$worktree"' EXIT
+          # Require identical navigation test body, fixture and build inputs.
+          python3 - "$worktree" <<'PY'
+          import pathlib, sys
+          base = pathlib.Path(sys.argv[1])
+          rel = pathlib.Path("app/src/androidTest/java/com/frame/eclipse/DeviceFlowTest.kt")
+          def method(root):
+              text = (root / rel).read_text()
+              start = text.index("    fun measureTwentyTabTransitions()")
+              return text[start:text.index("\n    @Test", start)]
+          if method(base) != method(pathlib.Path(".")):
+              raise SystemExit("Navigation test changed: choose a matched baseline")
+          PY
+          git diff --exit-code "$baseline" HEAD -- app/src/androidTest/assets app/build.gradle.kts tools/build-engine.sh tools/frame-timings.py
+          mkdir -p "$worktree/app/build/generated"
+          cp -a app/build/generated/frameEngine "$worktree/app/build/generated/"
+          (cd "$worktree" && ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -x :app:buildEngine)
+          (cd "$worktree" && ./gradlew --stop)
+          cp "$worktree/app/build/outputs/apk/debug/app-debug.apk" "$root/"
+          cp "$worktree/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "$root/"
+          tools/verify-apk.sh "$root/app-debug.apk" com.frame.eclipse.preview evidence/paired-navigation/baseline-package
+          diff <(grep 'certificate SHA-256 digest:' evidence/paired-navigation/baseline-package/signature.txt) \
+               <(grep 'certificate SHA-256 digest:' evidence/package/signature.txt)
+          printf '%s\n' "$baseline" > evidence/paired-navigation/baseline-commit.txt
+          git rev-parse HEAD > evidence/paired-navigation/candidate-commit.txt
+          sha256sum "$root/"*.apk apks/app-debug*.apk > evidence/paired-navigation/apk-sha256.txt
       - name: Compare navigation baseline and candidate on one emulator
         if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' && steps.paired_baseline.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
@@ -227,9 +229,8 @@ jobs:
               mkdir -p "$dir/evidence" "$dir/apks"
               ln -s "$workspace/tools" "$dir/tools"
               cp "$workspace/evidence/navigation-required.txt" "$dir/evidence/"
-              cp "$source/app-debug.apk" "$source/app-debug-androidTest.apk" "$dir/apks/"
-              (cd "$dir" && bash tools/check-isolated-ui.sh navigation)
-              rm -f "$dir/apks/app-debug.apk" "$dir/apks/app-debug-androidTest.apk"
+              ln -s "$source/app-debug.apk" "$source/app-debug-androidTest.apk" "$dir/apks/"
+              (cd "$dir" && trap 'rm -f apks/app-debug.apk apks/app-debug-androidTest.apk tools' EXIT && bash tools/check-isolated-ui.sh navigation)
               adb shell dumpsys meminfo com.frame.eclipse.preview > "$dir/meminfo.txt"
               adb shell dumpsys thermalservice > "$dir/thermal.txt"
             done
