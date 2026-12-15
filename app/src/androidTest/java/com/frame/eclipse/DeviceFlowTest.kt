@@ -436,69 +436,117 @@ class DeviceFlowTest {
         val job = JobRow(id, "media:missing", "Отмена из уведомления", "MP3", null, null,
             System.currentTimeMillis(), stage = Stage.FAILED, attempt = 2)
         val queue = com.frame.eclipse.acquisition.TransferQueue(app, TransferKind.ALL, {}, {})
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        val tag = "frame-test-$id"
+        val notificationId = 901
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        manager.createNotificationChannel(android.app.NotificationChannel(
+            "transfers", app.getString(R.string.downloads), android.app.NotificationManager.IMPORTANCE_LOW))
+        // ActivityScenario's tracker stayed STARTED after the actual Activity
+        // reported RESUMED in CI fbb1bb4. Own this one fixture Activity directly
+        // and verify its identity, AndroidX lifecycle and real accessible UI.
+        // CLEAR_TASK applies only to this isolated instrumented preview launch.
+        val activity = instrumentation.startActivitySync(
+            android.content.Intent(app, MainActivity::class.java).addFlags(
+                android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK
+            )
+        ) as MainActivity
+        var originalTask = -1
+        instrumentation.runOnMainSync { originalTask = activity.taskId }
         var failure: Throwable? = null
         try {
-            var originalTask = -1
-            scenario.onActivity { originalTask = it.taskId }
             dao.enqueue(listOf(job))
+            val actionLabel = app.getString(R.string.cancel_transfer)
             fun action(row: JobRow) = queue.notification(row.title, row).actions.single {
-                it.title.toString() == app.getString(R.string.cancel_transfer)
+                it.title.toString() == actionLabel
             }.actionIntent
-            val stale = action(job.copy(attempt = 1))
-            val current = action(job)
-            assertNotEquals(stale, current)
-            // System UI contributes its launch privileges when a user taps a
-            // notification. A direct instrumentation send is not a System UI
-            // tap: targetSdk 34+ requires the sender to opt in explicitly.
-            // Apply this only to the fixture sender, never to production intents.
-            @Suppress("DEPRECATION")
-            fun sendAction(action: android.app.PendingIntent) {
-                if (android.os.Build.VERSION.SDK_INT >= 34) {
-                    val options = android.app.ActivityOptions.makeBasic()
-                        .setPendingIntentBackgroundActivityStartMode(
-                            if (android.os.Build.VERSION.SDK_INT >= 36)
-                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
-                            else android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        )
-                    action.send(app, 0, null, null, null, null, options.toBundle())
-                } else action.send()
+            assertNotEquals(action(job.copy(attempt = 1)), action(job))
+
+            // Publish the actual production-built notification in the disposable
+            // emulator. System UI, rather than a synthetic PendingIntent.send(),
+            // must dispatch each action. A unique text identifies this fixture.
+            fun tapNotification(row: JobRow, phase: String) {
+                val message = "FRAME ${id.take(8)} $phase"
+                manager.notify(tag, notificationId, queue.notification(message, row))
+                assertTrue("Notification shade did not open", device.openNotification())
+                fun ancestors(): List<UiObject2> {
+                    val node = device.findObject(By.text(message)) ?: return emptyList()
+                    val result = mutableListOf<UiObject2>()
+                    var current: UiObject2? = node
+                    while (current != null && result.size < 7) {
+                        val res = current.resourceName.orEmpty()
+                        if (res.endsWith("/notification_stack_scroller")) break
+                        result.add(current)
+                        current = current.parent
+                    }
+                    return result
+                }
+                fun visibleAction(): UiObject2? = ancestors().firstNotNullOfOrNull { parent ->
+                    parent.findObjects(By.text(actionLabel)).singleOrNull {
+                        it.isEnabled && !it.visibleBounds.isEmpty
+                    }
+                }
+                assertNotNull("Fixture notification missing: $phase",
+                    device.wait(Until.findObject(By.text(message)), 12000))
+                var button = visibleAction()
+                if (button == null) {
+                    val expand = ancestors().firstNotNullOfOrNull { parent ->
+                        parent.findObject(By.res("android", "expand_button"))
+                            ?: parent.findObject(By.res("com.android.systemui", "expand_button"))
+                            ?: parent.findObject(By.descContains("Expand"))
+                    }
+                    if (expand != null) expand.click()
+                    else {
+                        val card = ancestors().firstOrNull {
+                            it.resourceName.orEmpty().endsWith("/expandableNotificationRow")
+                        } ?: ancestors().getOrNull(2) ?: error("Cannot locate notification card: $phase")
+                        card.swipe(Direction.DOWN, 0.7f)
+                    }
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 10000
+                    while (button == null && android.os.SystemClock.elapsedRealtime() < deadline) {
+                        android.os.SystemClock.sleep(100)
+                        button = visibleAction()
+                    }
+                }
+                checkNotNull(button) { "Accessible cancel action missing: $phase" }.click()
             }
             suspend fun awaitDelivery(attempt: Int, phase: String) {
                 var last = "no activity observation"
                 val resumed = withTimeoutOrNull(10000) {
                     var complete = false
                     while (!complete) {
-                        val scenarioState = scenario.state
-                        scenario.onActivity {
-                            assertEquals("Notification must reuse the FRAME task", originalTask, it.taskId)
-                            val actual = it.intent.data?.lastPathSegment
-                            val lifecycle = it.lifecycle.currentState
-                            val focus = it.hasWindowFocus()
-                            last = "attempt=$actual, lifecycle=$lifecycle, scenario=$scenarioState, focus=$focus, finishing=${it.isFinishing}"
-                            complete = actual == attempt.toString() &&
+                        instrumentation.runOnMainSync {
+                            val actual = activity.intent.data?.lastPathSegment
+                            val lifecycle = activity.lifecycle.currentState
+                            last = "attempt=$actual, lifecycle=$lifecycle, task=${activity.taskId}, focus=${activity.hasWindowFocus()}, finishing=${activity.isFinishing}"
+                            complete = activity.taskId == originalTask &&
+                                actual == attempt.toString() &&
+                                activity.intent.action == MainActivity.CONFIRM_CANCEL &&
                                 lifecycle == androidx.lifecycle.Lifecycle.State.RESUMED &&
-                                scenarioState == androidx.lifecycle.Lifecycle.State.RESUMED
+                                !activity.isFinishing
                         }
                         if (!complete) delay(50)
                     }
                     true
                 } == true
-                assertTrue("$phase: attempt $attempt did not reach RESUMED within 10s; $last; foreground=${device.currentPackageName}", resumed)
+                assertTrue("$phase: attempt $attempt did not reach original RESUMED Activity within 10s; $last; foreground=${device.currentPackageName}", resumed)
                 android.util.Log.i("FrameLifecycle", "$phase: $last")
             }
-            sendAction(current)
+            tapNotification(job, "first")
             awaitDelivery(2, "first current action")
             label(app.getString(R.string.keep_download)).click()
             assertTrue(device.wait(Until.gone(By.text(app.getString(R.string.keep_download))), 8000))
             assertEquals(Stage.FAILED, dao.job(id)?.stage)
-            sendAction(stale)
-            // Wait for delivery to the running Activity, then verify no confirmation or command for attempt 2.
+            tapNotification(job.copy(attempt = 1), "stale")
             awaitDelivery(1, "stale action")
-            instrumentation.waitForIdleSync()
-            assertFalse(device.hasObject(By.text(app.getString(R.string.confirm_cancel_transfer))))
+            assertTrue("FRAME did not return to foreground",
+                device.wait(Until.hasObject(By.pkg(app.packageName).depth(0)), 10000))
+            assertFalse("Stale attempt opened confirmation",
+                device.wait(Until.hasObject(By.text(app.getString(R.string.confirm_cancel_transfer))), 1500))
             assertEquals(Stage.FAILED, dao.job(id)?.stage)
-            sendAction(current)
+            tapNotification(job, "second")
             awaitDelivery(2, "second current action")
             label(app.getString(R.string.confirm_cancel_transfer)).click()
             withTimeout(10000) { dao.jobs().first { rows -> rows.any { it.id == id && it.stage == Stage.CANCELLED } } }
@@ -507,18 +555,29 @@ class DeviceFlowTest {
             runCatching { capture("notification-cancel-failure") }.exceptionOrNull()?.let(error::addSuppressed)
             throw error
         } finally {
-            // A failed ActivityScenario.close() previously masked the original
-            // assertion. Keep both failures and always remove this test's fixture.
             var cleanupFailure: Throwable? = null
-            for (cleanup in listOf<() -> Unit>(
-                { queue.close() },
-                { scenario.close() },
-                { app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id)) },
-            )) {
-                try { cleanup() } catch (error: Throwable) {
+            suspend fun clean(block: suspend () -> Unit) {
+                try { block() } catch (error: Throwable) {
                     val prior = cleanupFailure
                     if (prior == null) cleanupFailure = error else prior.addSuppressed(error)
                 }
+            }
+            withContext(NonCancellable) {
+                clean { manager.cancel(tag, notificationId) }
+                clean { queue.close() }
+                clean {
+                    instrumentation.runOnMainSync { if (!activity.isFinishing) activity.finish() }
+                    withTimeout(10000) {
+                        var destroyed = false
+                        while (!destroyed) {
+                            instrumentation.runOnMainSync {
+                                destroyed = activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED
+                            }
+                            if (!destroyed) delay(50)
+                        }
+                    }
+                }
+                clean { app.db.openHelper.writableDatabase.execSQL("DELETE FROM jobs WHERE id=?", arrayOf(id)) }
             }
             cleanupFailure?.let { error ->
                 val prior = failure
