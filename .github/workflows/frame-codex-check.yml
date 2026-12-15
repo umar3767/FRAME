@@ -191,6 +191,70 @@ jobs:
           printf '%s\n' "$baseline" > evidence/paired-navigation/baseline-commit.txt
           git rev-parse HEAD > evidence/paired-navigation/candidate-commit.txt
           sha256sum "$root/"*.apk apks/app-debug*.apk > evidence/paired-navigation/apk-sha256.txt
+      - name: Prepare paired benchmark script
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' && steps.paired_baseline.outcome == 'success' }}
+        run: |
+          cat > "$RUNNER_TEMP/frame-paired-navigation.sh" <<'FRAME_SCRIPT'
+          set -euo pipefail
+          [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo "Paired benchmark requires a disposable GitHub runner"; exit 2; }
+          [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || { echo "Not an Android emulator"; exit 2; }
+          workspace="$PWD"
+          out="$workspace/evidence/paired-navigation"
+          adb shell getprop > "$out/device-properties.txt"
+          adb shell dumpsys display > "$out/display.txt"
+          adb shell dumpsys thermalservice > "$out/thermal-before.txt"
+          # ABBA balances run order. Each sample has the same 20 transitions,
+          # clean preview app data, one fixture, theme, size and renderer.
+          # Uninstall ONLY the two disposable preview packages on this CI AVD.
+          for sample in A1 B1 B2 A2; do
+            case "$sample" in
+              A*) source="$RUNNER_TEMP/frame-navigation-baseline" ;;
+              B*) source="$workspace/apks" ;;
+            esac
+            for pkg in com.frame.eclipse.preview.test com.frame.eclipse.preview; do
+              if adb shell pm path "$pkg" | grep -q '^package:'; then
+                adb uninstall "$pkg"
+              fi
+            done
+            adb shell 'rm -f /sdcard/Download/frame-qa/frames-*.txt /sdcard/Download/frame-qa/navigation.mp4'
+            dir="$out/$sample"
+            mkdir -p "$dir/evidence" "$dir/apks"
+            ln -s "$workspace/tools" "$dir/tools"
+            cp "$workspace/evidence/navigation-required.txt" "$dir/evidence/"
+            ln -s "$source/app-debug.apk" "$source/app-debug-androidTest.apk" "$dir/apks/"
+            (cd "$dir" && trap 'rm -f apks/app-debug.apk apks/app-debug-androidTest.apk tools' EXIT && bash tools/check-isolated-ui.sh navigation)
+            adb shell dumpsys meminfo com.frame.eclipse.preview > "$dir/meminfo.txt"
+            adb shell dumpsys thermalservice > "$dir/thermal.txt"
+          done
+          python3 - "$out" <<'PY'
+          import json, pathlib, statistics, sys
+          root = pathlib.Path(sys.argv[1])
+          samples = {k: json.loads((root / k / "evidence/frame-timings.json").read_text()) for k in ("A1","B1","B2","A2")}
+          def metrics(keys):
+              rows = [samples[k] for k in keys]
+              if any(row["transitions"] != 20 for row in rows):
+                  raise ValueError("Incomplete navigation sample")
+              return {
+                  "transitions": sum(r["transitions"] for r in rows),
+                  "median_run_p95_ms": statistics.median(r["p95_ms"] for r in rows),
+                  "median_run_p50_ms": statistics.median(r["p50_ms"] for r in rows),
+                  "missed_deadline_share": sum(r["missed_frame_deadline"] for r in rows) / sum(r["sampled_frames"] for r in rows),
+                  "frozen": sum(r["frozen_over_700ms"] for r in rows),
+              }
+          a, b = metrics(("A1","A2")), metrics(("B1","B2"))
+          delta = (b["median_run_p95_ms"] / a["median_run_p95_ms"] - 1) * 100
+          jank_pp = (b["missed_deadline_share"] - a["missed_deadline_share"]) * 100
+          report = {"baseline": a, "candidate": b, "p95_change_percent": round(delta,2),
+                    "deadline_miss_change_pp": round(jank_pp,2), "samples": samples,
+                    "investigate": delta > 10 or jank_pp >= 2 or b["frozen"] > 0,
+                    "scope": "debug emulator navigation only; not release/device or full performance acceptance"}
+          (root / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps(report, indent=2))
+          if report["investigate"]:
+              print("::warning::Paired navigation indicates investigation is needed; performance gate remains open.")
+          PY
+          FRAME_SCRIPT
+          bash -n "$RUNNER_TEMP/frame-paired-navigation.sh"
       - name: Compare navigation baseline and candidate on one emulator
         if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' && steps.paired_baseline.outcome == 'success' }}
         uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
@@ -204,63 +268,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -no-snapshot -wipe-data -noaudio -gpu swangle -feature -Vulkan -no-boot-anim -partition-size 2048
           disable-animations: false
-          script: |
-            set -eu
-            workspace="$PWD"
-            out="$workspace/evidence/paired-navigation"
-            adb shell getprop > "$out/device-properties.txt"
-            adb shell dumpsys display > "$out/display.txt"
-            adb shell dumpsys thermalservice > "$out/thermal-before.txt"
-            # ABBA balances run order. Each sample has the same 20 transitions,
-            # clean preview app data, one fixture, theme, size and renderer.
-            # Uninstall ONLY the two disposable preview packages on this CI AVD.
-            for sample in A1 B1 B2 A2; do
-              case "$sample" in
-                A*) source="$RUNNER_TEMP/frame-navigation-baseline" ;;
-                B*) source="$workspace/apks" ;;
-              esac
-              for pkg in com.frame.eclipse.preview.test com.frame.eclipse.preview; do
-                if adb shell pm path "$pkg" | grep -q '^package:'; then
-                  adb uninstall "$pkg"
-                fi
-              done
-              adb shell 'rm -f /sdcard/Download/frame-qa/frames-*.txt /sdcard/Download/frame-qa/navigation.mp4'
-              dir="$out/$sample"
-              mkdir -p "$dir/evidence" "$dir/apks"
-              ln -s "$workspace/tools" "$dir/tools"
-              cp "$workspace/evidence/navigation-required.txt" "$dir/evidence/"
-              ln -s "$source/app-debug.apk" "$source/app-debug-androidTest.apk" "$dir/apks/"
-              (cd "$dir" && trap 'rm -f apks/app-debug.apk apks/app-debug-androidTest.apk tools' EXIT && bash tools/check-isolated-ui.sh navigation)
-              adb shell dumpsys meminfo com.frame.eclipse.preview > "$dir/meminfo.txt"
-              adb shell dumpsys thermalservice > "$dir/thermal.txt"
-            done
-            python3 - "$out" <<'PY'
-            import json, pathlib, statistics, sys
-            root = pathlib.Path(sys.argv[1])
-            samples = {k: json.loads((root / k / "evidence/frame-timings.json").read_text()) for k in ("A1","B1","B2","A2")}
-            def metrics(keys):
-                rows = [samples[k] for k in keys]
-                if any(row["transitions"] != 20 for row in rows):
-                    raise ValueError("Incomplete navigation sample")
-                return {
-                    "transitions": sum(r["transitions"] for r in rows),
-                    "median_run_p95_ms": statistics.median(r["p95_ms"] for r in rows),
-                    "median_run_p50_ms": statistics.median(r["p50_ms"] for r in rows),
-                    "missed_deadline_share": sum(r["missed_frame_deadline"] for r in rows) / sum(r["sampled_frames"] for r in rows),
-                    "frozen": sum(r["frozen_over_700ms"] for r in rows),
-                }
-            a, b = metrics(("A1","A2")), metrics(("B1","B2"))
-            delta = (b["median_run_p95_ms"] / a["median_run_p95_ms"] - 1) * 100
-            jank_pp = (b["missed_deadline_share"] - a["missed_deadline_share"]) * 100
-            report = {"baseline": a, "candidate": b, "p95_change_percent": round(delta,2),
-                      "deadline_miss_change_pp": round(jank_pp,2), "samples": samples,
-                      "investigate": delta > 10 or jank_pp >= 2 or b["frozen"] > 0,
-                      "scope": "debug emulator navigation only; not release/device or full performance acceptance"}
-            (root / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
-            print(json.dumps(report, indent=2))
-            if report["investigate"]:
-                print("::warning::Paired navigation indicates investigation is needed; performance gate remains open.")
-            PY
+          script: bash "$RUNNER_TEMP/frame-paired-navigation.sh"
       - name: Check transfer scheduler on Android 26, 31, 33 and 34
         if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
         env:
