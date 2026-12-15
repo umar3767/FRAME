@@ -475,17 +475,41 @@ class DeviceFlowTest {
                 // expandableNotificationRow is eight nodes above the text.
                 // Stop at the nearest row, never at the group summary or a
                 // neighboring completion notification.
-                fun fixtureCard(): UiObject2? {
+                // A child of an auto-group may be only a one-line preview.
+                // Its own row has no expander until the enclosing group is
+                // opened. The failure XML from 1a0828c shows this exact layout:
+                // child row -> notification_children_container -> group row.
+                fun fixtureRows(): List<UiObject2> {
+                    val rows = mutableListOf<UiObject2>()
                     var current = device.findObject(By.text(message))
-                    repeat(16) {
-                        val node = current ?: return null
+                    repeat(24) {
+                        val node = current ?: return rows
                         val res = node.resourceName.orEmpty()
-                        if (res.endsWith("/expandableNotificationRow")) return node
-                        if (res.endsWith("/notification_children_container") ||
-                            res.endsWith("/notification_stack_scroller")) return null
+                        if (res.endsWith("/notification_stack_scroller")) return rows
+                        if (res.endsWith("/expandableNotificationRow")) rows.add(node)
                         current = node.parent
                     }
-                    return null
+                    return rows
+                }
+                fun collapsedExpander(row: UiObject2): UiObject2? =
+                    row.findObjects(By.res("android", "expand_button")).singleOrNull {
+                        it.contentDescription == "Expand" && it.isEnabled &&
+                            it.isClickable && !it.visibleBounds.isEmpty
+                    }
+                fun groupExpander(group: UiObject2): UiObject2? {
+                    // The group header is a sibling of the fixture child,
+                    // not part of it. Do not click an expander belonging to
+                    // another child or any other notification group.
+                    val header = group.findObjects(By.res("android", "notification_header"))
+                        .firstOrNull { candidate ->
+                            var parent = candidate.parent
+                            while (parent != null) {
+                                if (parent.resourceName.orEmpty().endsWith("/expandableNotificationRow")) break
+                                parent = parent.parent
+                            }
+                            parent == group
+                        }
+                    return header?.let(::collapsedExpander)
                 }
                 val actionText = java.util.regex.Pattern.compile(
                     java.util.regex.Pattern.quote(actionLabel),
@@ -503,31 +527,28 @@ class DeviceFlowTest {
                 var expansionAttempts = 0
                 while (button == null && android.os.SystemClock.elapsedRealtime() < deadline) {
                     try {
-                        val card = fixtureCard()
+                        val rows = fixtureRows()
+                        val card = rows.firstOrNull()
                         if (card != null) {
                             button = visibleAction(card)
                             if (button != null) break
                             val now = android.os.SystemClock.elapsedRealtime()
-                            // Only click a confirmed collapsed expander; never
-                            // toggle an expanded card closed while waiting for
-                            // the System UI animation. The emulator is English.
-                            val expand = card.findObjects(By.res("android", "expand_button"))
-                                .singleOrNull {
-                                    it.contentDescription == "Expand" && it.isEnabled &&
-                                        it.isClickable && !it.visibleBounds.isEmpty
-                                }
-                            if (expand != null && expansionAttempts < 3 && now - lastExpansion >= 1500) {
+                            // Expand the enclosing group first, then the child.
+                            // Only an explicitly collapsed header can be tapped.
+                            val expand = rows.drop(1).asReversed()
+                                .firstNotNullOfOrNull(::groupExpander) ?: collapsedExpander(card)
+                            if (expand != null && expansionAttempts < 4 && now - lastExpansion >= 1000) {
                                 lastExpansion = now
                                 expansionAttempts++
                                 expand.click()
-                            } else if (expand == null && expansionAttempts == 0) {
-                                // Already expanded or OS uses another layout:
-                                // scroll only the actual fixture row, not a
-                                // neighboring notification. Re-query after it.
-                                if (card.visibleBounds.bottom >= device.displayHeight * 3 / 4) {
-                                    card.swipe(Direction.UP, 0.6f)
-                                    expansionAttempts++
-                                }
+                            } else if (expand == null && now - lastExpansion >= 1000 &&
+                                card.visibleBounds.bottom >= device.displayHeight * 3 / 4 &&
+                                expansionAttempts < 4) {
+                                // A revealed child can still be clipped below
+                                // the viewport; scroll its own row and re-query.
+                                lastExpansion = now
+                                expansionAttempts++
+                                card.swipe(Direction.UP, 0.6f)
                             }
                         }
                     } catch (_: StaleObjectException) {
