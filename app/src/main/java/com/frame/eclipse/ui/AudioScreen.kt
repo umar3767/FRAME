@@ -158,9 +158,13 @@ fun AudioScreen(
             AudioControls(controller.playWhenReady, controller.hasNextMediaItem(), controller.repeatMode,
                 controller.shuffleModeEnabled)
         }
+        val matteTransport = Modifier.clip(FrameShapes.pill)
+            .background(ink.copy(alpha = 0.07f))
+            .border(1.dp, ink.copy(alpha = 0.16f), FrameShapes.pill)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
-            Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous)) { controller.seekToPrevious() }
+            Action(Icons.Outlined.SkipPrevious, context.getString(R.string.previous),
+                modifier = matteTransport) { controller.seekToPrevious() }
             val transportLabel = context.getString(if (controls.playing) R.string.pause_playback else R.string.play)
             Box(Modifier.size(84.dp).playerPart(item.id, PlayerPart.Transport).clip(FrameShapes.pill).background(platinumSatin())
                 .framePressable { if (controller.playWhenReady) controller.pause() else controller.play() }
@@ -169,7 +173,8 @@ fun AudioScreen(
                 Icon(if (controls.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null,
                     Modifier.size(34.dp), tint = Color(0xFF17181B))
             }
-            Action(Icons.Outlined.SkipNext, context.getString(R.string.next), controls.hasNext) {
+            Action(Icons.Outlined.SkipNext, context.getString(R.string.next), controls.hasNext,
+                modifier = matteTransport) {
                 controller.seekToNextMediaItem()
             }
         }
