@@ -483,8 +483,16 @@ class DeviceFlowTest {
                     }
                     return result
                 }
+                // Android System UI styles notification actions in uppercase.
+                // The captured failure on eaee08d visibly shows ОТМЕНИТЬ.
+                // Match the exact localized label ignoring Unicode case, only
+                // within the fixture notification's ancestor chain.
+                val actionText = java.util.regex.Pattern.compile(
+                    java.util.regex.Pattern.quote(actionLabel),
+                    java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE
+                )
                 fun visibleAction(): UiObject2? = ancestors().firstNotNullOfOrNull { parent ->
-                    parent.findObjects(By.text(actionLabel)).singleOrNull {
+                    parent.findObjects(By.text(actionText)).singleOrNull {
                         it.isEnabled && !it.visibleBounds.isEmpty
                     }
                 }
@@ -510,7 +518,16 @@ class DeviceFlowTest {
                         button = visibleAction()
                     }
                 }
-                checkNotNull(button) { "Accessible cancel action missing: $phase" }.click()
+                if (button == null) {
+                    // Preserve the actual node tree for diagnosis instead of
+                    // tapping an unverified coordinate or another notification.
+                    runCatching {
+                        val hierarchy = File(app.getExternalFilesDir(null), "notification-shade-$phase.xml")
+                        device.dumpWindowHierarchy(hierarchy)
+                        device.executeShellCommand("cp ${hierarchy.path} /sdcard/Download/frame-qa/${hierarchy.name}")
+                    }
+                }
+                checkNotNull(button) { "Accessible cancel action missing: $phase ($actionLabel)" }.click()
             }
             suspend fun awaitDelivery(attempt: Int, phase: String) {
                 var last = "no activity observation"
