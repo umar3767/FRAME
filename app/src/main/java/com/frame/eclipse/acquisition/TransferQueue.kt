@@ -331,7 +331,10 @@ internal class TransferQueue(
             }
             val message =
                 when (e) {
-                    is SourceUnavailable -> getString(e.resource)
+                    is SourceUnavailable -> if (e.resource == R.string.source_restricted) {
+                        if (e.httpStatus != null) requireNotNull(e.message)
+                        else getString(R.string.source_restricted_analysis)
+                    } else getString(e.resource)
                     is SecurityException -> getString(R.string.folder_revoked)
                     else ->
                         e.message?.takeIf {

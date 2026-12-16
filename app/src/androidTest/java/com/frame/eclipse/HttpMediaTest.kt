@@ -246,6 +246,13 @@ class HttpMediaTest {
                     },
                     failure.resource,
                 )
+                if (code in listOf(401, 403, 451)) {
+                    assertEquals(code, failure.httpStatus)
+                    assertEquals(
+                        failure.message?.endsWith("(HTTP $code)"),
+                        true,
+                    )
+                } else assertNull(failure.httpStatus)
             }
         }
     }

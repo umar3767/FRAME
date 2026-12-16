@@ -171,6 +171,8 @@
   <string name="sort_size">По размеру</string>
   <string name="source_changed">Файл изменился. Начните загрузку заново</string>
   <string name="source_restricted">Источник ограничил доступ к файлу</string>
+  <string name="source_http_detail">%1$s (HTTP %2$d)</string>
+  <string name="source_restricted_analysis">Источник ограничил доступ при анализе ссылки</string>
   <string name="source_rate_limited">Источник ограничил число запросов. Повторите позже.</string>
   <string name="source_help">Проверьте доступность ссылки. Если скачивание недоступно, используйте разрешённую прямую ссылку на файл или импортируйте сохранённое медиа.</string>
   <string name="change_link">Изменить ссылку</string>

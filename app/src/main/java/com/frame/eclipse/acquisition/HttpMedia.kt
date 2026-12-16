@@ -11,8 +11,15 @@ import kotlinx.coroutines.*
 import java.util.concurrent.atomic.AtomicReference
 
 /** The UI may display only these application-owned messages, never source diagnostics. */
-class SourceUnavailable(val resource: Int, context: android.content.Context, val retryAt: Long? = null) :
-    Exception(context.getString(resource))
+class SourceUnavailable(
+    val resource: Int,
+    context: android.content.Context,
+    val retryAt: Long? = null,
+    val httpStatus: Int? = null,
+) : Exception(
+    if (httpStatus == null) context.getString(resource)
+    else context.getString(R.string.source_http_detail, context.getString(resource), httpStatus)
+)
 
 data class Choice(val height: Int, val format: String, val bytes: Long?,
     val selection: TrackSelection? = null, val label: String = "${height}p")
@@ -134,7 +141,7 @@ internal constructor(
                     when (code) {
                         401,
                         403,
-                        451 -> throw SourceUnavailable(R.string.source_restricted, context)
+                        451 -> throw SourceUnavailable(R.string.source_restricted, context, httpStatus = code)
                         429 -> throw SourceUnavailable(R.string.source_rate_limited, context, retryAt)
                         404,
                         410 -> throw SourceUnavailable(R.string.source_missing, context)
