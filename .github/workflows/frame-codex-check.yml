@@ -178,7 +178,197 @@ jobs:
           if method(base) != method(pathlib.Path(".")):
               raise SystemExit("Navigation test changed: choose a matched baseline")
           PY
-          git diff --exit-code "$baseline" HEAD -- app/src/androidTest/assets app/build.gradle.kts tools/build-engine.sh tools/frame-timings.py
+          git diff --exit-code "$baseline" HEAD -- app/src/androidTest/assets tools/build-engine.sh tools/frame-timings.py
+          # Both benchmark arms must package the same pinned downloader.
+          # Only the two validated downloader constants may differ from the historical build file.
+          python3 - "$worktree" <<'PY'
+          import pathlib, re, sys
+          relative = pathlib.Path("app/build.gradle.kts")
+          historical = pathlib.Path(sys.argv[1]) / relative
+          old, new = historical.read_text(), relative.read_text()
+          for key, value in (("downloaderVersion", r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}"), ("downloaderSha256", r"[a-f0-9]{64}")):
+              pattern = rf'^val {key} = "{value}"
+          mkdir -p "$worktree/app/build/generated"
+          cp -a app/build/generated/frameEngine "$worktree/app/build/generated/"
+          (cd "$worktree" && ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -x :app:buildEngine)
+          (cd "$worktree" && ./gradlew --stop)
+          cp "$worktree/app/build/outputs/apk/debug/app-debug.apk" "$root/"
+          cp "$worktree/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" "$root/"
+          tools/verify-apk.sh "$root/app-debug.apk" com.frame.eclipse.preview evidence/paired-navigation/baseline-package
+          diff <(grep 'certificate SHA-256 digest:' evidence/paired-navigation/baseline-package/signature.txt) \
+               <(grep 'certificate SHA-256 digest:' evidence/package/signature.txt)
+          printf '%s\n' "$baseline" > evidence/paired-navigation/baseline-commit.txt
+          git rev-parse HEAD > evidence/paired-navigation/candidate-commit.txt
+          sha256sum "$root/"*.apk apks/app-debug*.apk > evidence/paired-navigation/apk-sha256.txt
+      - name: Prepare paired benchmark script
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' && steps.paired_baseline.outcome == 'success' }}
+        run: |
+          cat > "$RUNNER_TEMP/frame-paired-navigation.sh" <<'FRAME_SCRIPT'
+          set -euo pipefail
+          [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo "Paired benchmark requires a disposable GitHub runner"; exit 2; }
+          [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]] || { echo "Not an Android emulator"; exit 2; }
+          workspace="$PWD"
+          out="$workspace/evidence/paired-navigation"
+          adb shell getprop > "$out/device-properties.txt"
+          adb shell dumpsys display > "$out/display.txt"
+          adb shell dumpsys thermalservice > "$out/thermal-before.txt"
+          # ABBA balances run order. Each sample has the same 20 transitions,
+          # clean preview app data, one fixture, theme, size and renderer.
+          # Uninstall ONLY the two disposable preview packages on this CI AVD.
+          for sample in A1 B1 B2 A2; do
+            case "$sample" in
+              A*) source="$RUNNER_TEMP/frame-navigation-baseline" ;;
+              B*) source="$workspace/apks" ;;
+            esac
+            for pkg in com.frame.eclipse.preview.test com.frame.eclipse.preview; do
+              if adb shell pm path "$pkg" | grep -q '^package:'; then
+                adb uninstall "$pkg"
+              fi
+            done
+            adb shell 'rm -f /sdcard/Download/frame-qa/frames-*.txt /sdcard/Download/frame-qa/navigation.mp4'
+            dir="$out/$sample"
+            mkdir -p "$dir/evidence" "$dir/apks"
+            ln -s "$workspace/tools" "$dir/tools"
+            cp "$workspace/evidence/navigation-required.txt" "$dir/evidence/"
+            ln -s "$source/app-debug.apk" "$source/app-debug-androidTest.apk" "$dir/apks/"
+            (cd "$dir" && trap 'rm -f apks/app-debug.apk apks/app-debug-androidTest.apk tools' EXIT && bash tools/check-isolated-ui.sh navigation)
+            adb shell dumpsys meminfo com.frame.eclipse.preview > "$dir/meminfo.txt"
+            adb shell dumpsys thermalservice > "$dir/thermal.txt"
+          done
+          python3 - "$out" <<'PY'
+          import json, pathlib, statistics, sys
+          root = pathlib.Path(sys.argv[1])
+          samples = {k: json.loads((root / k / "evidence/frame-timings.json").read_text()) for k in ("A1","B1","B2","A2")}
+          def metrics(keys):
+              rows = [samples[k] for k in keys]
+              if any(row["transitions"] != 20 for row in rows):
+                  raise ValueError("Incomplete navigation sample")
+              return {
+                  "transitions": sum(r["transitions"] for r in rows),
+                  "median_run_p95_ms": statistics.median(r["p95_ms"] for r in rows),
+                  "median_run_p50_ms": statistics.median(r["p50_ms"] for r in rows),
+                  "missed_deadline_share": sum(r["missed_frame_deadline"] for r in rows) / sum(r["sampled_frames"] for r in rows),
+                  "frozen": sum(r["frozen_over_700ms"] for r in rows),
+              }
+          a, b = metrics(("A1","A2")), metrics(("B1","B2"))
+          delta = (b["median_run_p95_ms"] / a["median_run_p95_ms"] - 1) * 100
+          jank_pp = (b["missed_deadline_share"] - a["missed_deadline_share"]) * 100
+          report = {"baseline": a, "candidate": b, "p95_change_percent": round(delta,2),
+                    "deadline_miss_change_pp": round(jank_pp,2), "samples": samples,
+                    "investigate": delta > 10 or jank_pp >= 2 or b["frozen"] > 0,
+                    "scope": "debug emulator navigation only; not release/device or full performance acceptance"}
+          (root / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+          print(json.dumps(report, indent=2))
+          if report["investigate"]:
+              print("::warning::Paired navigation indicates investigation is needed; performance gate remains open.")
+          PY
+          FRAME_SCRIPT
+          bash -n "$RUNNER_TEMP/frame-paired-navigation.sh"
+      - name: Compare navigation baseline and candidate on one emulator
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' && steps.paired_baseline.outcome == 'success' }}
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
+        with:
+          avd-name: frame-core-api35
+          force-avd-creation: false
+          api-level: 35
+          arch: x86_64
+          cores: 2
+          ram-size: 3072M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-snapshot -wipe-data -noaudio -gpu swangle -feature -Vulkan -no-boot-anim -partition-size 2048
+          disable-animations: false
+          script: bash "$RUNNER_TEMP/frame-paired-navigation.sh"
+      - name: Check transfer scheduler on Android 26, 31, 33 and 34
+        if: ${{ !cancelled() && steps.verify_preview.outcome == 'success' }}
+        env:
+          PREVIOUS_REVISION: ${{ github.event.before }}
+        run: |
+          if [[ -n "$PREVIOUS_REVISION" ]] && git cat-file -e "$PREVIOUS_REVISION^{commit}" 2>/dev/null &&
+              git diff --quiet "$PREVIOUS_REVISION" HEAD -- app/src/main/AndroidManifest.xml \
+                app/src/main/java/com/frame/eclipse/acquisition app/src/main/java/com/frame/eclipse/data \
+                app/src/androidTest/java/com/frame/eclipse/TransferTest.kt tools/check-transfer-platforms.sh \
+                .github/workflows/frame-codex-check.yml; then
+            echo 'Transfer inputs unchanged for this push. See the last matching platform run.'
+          else
+            tools/check-transfer-platforms.sh
+          fi
+      - name: Check authorized source runs independently
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ ! -s evidence/ownerSuppliedYouTube.txt || ! -s evidence/blenderPublishedFile.txt || ! -s evidence/w3cPublishedTrailer.txt ]]; then
+            echo '::error::Authorized-source checks blocked: Android device test pipeline did not produce evidence.'
+            exit 1
+          fi
+          passed() { grep -Eq '^OK \(1 test\)' "evidence/$1.txt"; }
+          if ! passed ownerSuppliedYouTube; then
+            echo "::error::The owner-supplied YouTube input did not pass on Android."
+            exit 1
+          fi
+          if ! passed blenderPublishedFile && ! passed w3cPublishedTrailer; then
+            echo "::error::Neither published direct-media input passed on Android."
+            exit 1
+          fi
+      - name: Report local validation evidence
+        if: always()
+        run: |
+          for report in evidence/device-tests.txt evidence/flows-test.txt evidence/viewport-test.txt evidence/rotation-test.txt evidence/navigation-test.txt evidence/preparePreviousInstall.txt evidence/verifyUpdatedInstall.txt evidence/ownerSuppliedYouTube.txt evidence/blenderPublishedFile.txt evidence/w3cPublishedTrailer.txt evidence/frame-timings.json; do
+            if [[ -f "$report" ]]; then
+              echo "::group::$report"
+              tail -n 45 "$report"
+              echo "::endgroup::"
+            fi
+          done
+      # Debug artifacts are evidence, never a signed production release.
+      # Upload failure must be reported; it does not erase local test results.
+      - id: upload_preview
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-codex-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-codex-instrumentation
+          path: app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-codex-fixture-upgrade-baseline
+          path: evidence/upgrade/previous.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-codex-qa
+          path: |
+            evidence/
+            !evidence/upgrade/previous.apk
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: FRAME-codex-build-reports
+          path: app/build/reports
+          retention-days: 7
+
+
+              previous = re.findall(pattern, old, re.M)
+              current = re.findall(pattern, new, re.M)
+              if len(previous) != 1 or len(current) != 1:
+                  raise SystemExit(f"Invalid downloader pin: {key}")
+              old = re.sub(pattern, lambda _: current[0], old, flags=re.M)
+          if old != new:
+              raise SystemExit("Unmatched navigation benchmark build inputs")
+          historical.write_text(old)
+          pathlib.Path("evidence/paired-navigation/baseline-downloader-pins.txt").write_text(
+              "\n".join(line for line in new.splitlines() if line.startswith(("val downloaderVersion =", "val downloaderSha256 ="))) + "\n")
+          PY
           mkdir -p "$worktree/app/build/generated"
           cp -a app/build/generated/frameEngine "$worktree/app/build/generated/"
           (cd "$worktree" && ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -x :app:buildEngine)

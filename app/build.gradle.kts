@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.compose)
     alias(libs.plugins.ksp)
 }
-val downloaderVersion = "2026.11.23"
-val downloaderSha256 = "e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256"
+val downloaderVersion = "2026.12.12"
+val downloaderSha256 = "64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf"
 android {
     ndkVersion = "28.2.13676358"
     namespace = "com.frame.eclipse"
